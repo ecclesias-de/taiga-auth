@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taiga-contrib-authcore"
+version = "0.1.0"
+description = "Taiga auth core: login policy, middleware, audit (shared by oidcmulti, mfa, agenttokens)"
+license = {text = "MPL-2.0"}
+requires-python = ">=3.10"
+dependencies = []  # cryptography is already part of taiga-back
+
+[tool.setuptools.packages.find]
+include = ["taiga_contrib_authcore*"]

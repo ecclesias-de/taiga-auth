@@ -1,0 +1,7 @@
+.git
+**/__pycache__
+deploy/lab
+docs
+upstream/**
+!upstream/taiga-back/tests
+!upstream/taiga-back/requirements-devel.txt

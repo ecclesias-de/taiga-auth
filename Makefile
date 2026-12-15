@@ -2,7 +2,7 @@
 LAB := cd deploy/lab && docker compose --env-file .env.lab
 UPSTREAM_BACK_REF ?= ac6755f
 
-.PHONY: images lab-up lab-seed lab-test lab-unit lab-down lab-ps
+.PHONY: images lab-reload lab-up lab-seed lab-test lab-unit lab-down lab-ps
 
 images:            ## build Taiga base image (pinned commit) and plugin images
 	./deploy/build-images.sh $(UPSTREAM_BACK_REF)
@@ -13,6 +13,10 @@ lab-up:            ## start in stages (Taiga, then Tine A, then Tine B), so memo
 	./deploy/lab/bootstrap/wait.sh tine-a.test
 	$(LAB) up -d tine-b-web
 	./deploy/lab/bootstrap/wait.sh tine-b.test
+
+lab-reload: images ## build images, recreate Taiga containers, restart gateway (nginx caches IPs)
+	$(LAB) up -d --force-recreate taiga-back taiga-async taiga-front
+	$(LAB) restart taiga-gateway
 
 lab-seed:          ## bootstrap Tine A/B and Taiga (idempotent)
 	./deploy/lab/bootstrap/tine.sh

@@ -1,0 +1,17 @@
+{
+  "idps": [
+    {"slug": "tine-a", "label": "Metaways (Tine A)", "issuer": "http://tine-a.test", "client_id": "taiga",
+     "client_secret_env": "TINE_A_RP_SECRET", "email_domains": ["intern.test"],
+     "mfa_policy": "trust_contract", "email_trusted": true, "allow_auto_provision": true},
+    {"slug": "tine-b", "label": "Partner (Tine B)", "issuer": "http://tine-b.test", "client_id": "taiga",
+     "client_secret_env": "TINE_B_RP_SECRET", "email_domains": ["partner.test"],
+     "mfa_policy": "trust_contract", "email_trusted": true, "allow_auto_provision": false},
+    {"slug": "mock", "label": "Mock IdP", "issuer": "http://mock-idp.test/default", "client_id": "taiga",
+     "client_secret_env": "MOCK_IDP_SECRET", "email_domains": ["mock.test"],
+     "mfa_policy": "require_claim", "mfa_amr_any": ["mfa", "otp", "hwk"], "email_trusted": false,
+     "allow_auto_provision": true}
+  ],
+  "policies": [
+    {"username": "admin", "mode": "breakglass"}
+  ]
+}

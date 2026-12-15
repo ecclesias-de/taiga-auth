@@ -1,0 +1,13 @@
+{
+  "isPack": true,
+  "js": "plugins/taiga-auth/taiga-auth.js",
+  "css": "plugins/taiga-auth/taiga-auth.css",
+  "plugins": [
+    {"name": "Taiga Auth", "slug": "taiga-auth-login", "description": "Login: IdP (OIDC) or password + TOTP",
+     "type": "auth", "module": "taigaContrib.taigaAuth", "template": "/plugins/taiga-auth/login.html"},
+    {"name": "Security", "slug": "taiga-auth-security", "description": "Two-factor authentication",
+     "type": "userSettings", "template": "/plugins/taiga-auth/security.html"},
+    {"name": "Access tokens", "slug": "taiga-auth-tokens", "description": "Tokens for agents",
+     "type": "userSettings", "template": "/plugins/taiga-auth/tokens.html"}
+  ]
+}

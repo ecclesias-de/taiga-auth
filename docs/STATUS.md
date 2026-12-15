@@ -25,3 +25,15 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Middleware deny by default: `POST /api/v1/auth` only with a JSON body and a registered plugin type. Password recovery for non-local accounts answers like an unknown account (no hint). `/admin/` only from `ADMIN_NETWORKS` (default = breakglass networks).
 - Regression guard: system check `authcore.E001` (AST scan of taiga-back for `make_auth_response_data`, `RefreshToken/AccessToken(...)`, `.for_user`, `.access_token`) against `TOKEN_ISSUE_ALLOWLIST`. Currently it finds exactly the 5 known sites. Additional checks E002–E006 for settings.
 - Tests: `make lab-unit` → 25 passed (incl. #6, #7, #18, refresh/epoch, breakglass network, recovery, token-path scanner with a synthetic new site). Lab smoke test against `taiga.test`: #6/#7/#18 OK.
+
+## Milestone 4 – mfa ✔ (15.12.2026)
+- Package `mfa/taiga_contrib_mfa`: login type `local_mfa` (two steps; step 1 only returns `mfa_ticket` + `next`), `TotpDevice` (secret Fernet-encrypted, `last_used_step` replay protection, ±1 step), `RecoveryCode` (10, Django hasher, single use), `MfaThrottle` (in the DB because Taiga's cache is not shared between workers; 5 failures/user, 20/IP within 15 min, lock 5 min doubling up to 24 h), MFA ticket (signed, 5 min, bound to user + IP + password hash).
+- Endpoints `/api/v1/auth-ext/mfa/`: `enroll`, `enroll/confirm`, `register` (invitation without IdP: email is fixed to the invited address, IdP domains refused), `me`, `me/device`, `me/device/confirm`, `me/recovery-codes` (all with the current code).
+- Django admin login (`/admin/`) only with TOTP (form + template override in `ready()`), plus admin actions "Reset MFA" and "Unlock". Commands `mfa_reset`, `mfa_lab_enroll` (lab only).
+- **Deviation:** `enroll/confirm` issues the JWT directly (password + new TOTP are proven). Otherwise the user would have to wait for the next 30-s code (replay protection).
+- authcore: endpoint `core/invitation/<token>` → acceptance method (idp/local) without revealing the address.
+- Frontend `front/taiga-auth` (ES2015 Angular-1 module, no build toolchain, QR via vendored `qrcode-generator` 2.0.4 with checked integrity): pack manifest with **one** login plugin (email → IdP or password → TOTP/enrollment/recovery codes, invitation registration) and the userSettings pages "Security" and "Access tokens". Deviation from the concept (one front package per plugin): the login flow has to combine discovery, OIDC and local MFA in one place.
+  - Pitfall: the plugin slot on the invitation page sits *inside* Taiga's `<form>`. The directive moves itself out and only then compiles its template (otherwise the HTML parser drops the nested `<form ng-if>`).
+- Front image: `defaultLoginEnabled=false`, `publicRegisterEnabled=false`, only our plugin.
+- Lab: `SESSION/CSRF_COOKIE_SECURE=False` (http only), Taiga bootstrap `deploy/lab/bootstrap/taiga.sh` (breakglass admin + lab TOTP, IdPs, project "Lab", role "Agent").
+- Tests: `make lab-unit` 42 passed. E2E (Playwright/Chromium in the lab network): #3, #4, #5, #6, #7, #18 + Security page → 7 passed, stable in two runs in a row.

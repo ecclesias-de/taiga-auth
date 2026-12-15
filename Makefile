@@ -26,7 +26,7 @@ lab-unit:          ## pytest of the plugins in the taiga-back container
 	./deploy/lab/bootstrap/unit.sh
 
 lab-test: lab-unit ## unit tests plus E2E (Playwright in the lab network)
-	$(LAB) --profile test run --rm e2e pytest -q tests
+	$(LAB) --profile test run --rm e2e pytest -q -p no:cacheprovider tests
 
 lab-ps:
 	$(LAB) ps

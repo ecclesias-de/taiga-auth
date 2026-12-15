@@ -1,0 +1,4 @@
+qrcode-generator 2.0.4 (MIT, Kazuhiko Arase)
+source: https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz
+sha512 (tgz): mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==
+file: package/dist/qrcode.js, unchanged

@@ -24,6 +24,8 @@ x-back-env: &back-env
   RABBITMQ_PASS: ${RABBITMQ_PASS}
   ENABLE_TELEMETRY: "False"
   PUBLIC_REGISTER_ENABLED: "False"
+  SESSION_COOKIE_SECURE: "False"   # lab is http only
+  CSRF_COOKIE_SECURE: "False"      # lab is http only
   # --- taiga-auth plugins ---
   TAIGA_AUTH_ENABLED: ${TAIGA_AUTH_ENABLED:-True}
   TAIGA_AUTH_PLUGINS: ${TAIGA_AUTH_PLUGINS-mfa,oidcmulti,agenttokens}
@@ -262,6 +264,8 @@ services:
       LAB_USER_PASSWORD: ${LAB_USER_PASSWORD}
       LAB_MFA_PIN: ${LAB_MFA_PIN}
       TAIGA_ADMIN_PASSWORD: ${TAIGA_ADMIN_PASSWORD}
+      LAB_ADMIN_TOTP_SECRET: ${LAB_ADMIN_TOTP_SECRET}
+      TINE_ADMIN_PASSWORD: ${TINE_ADMIN_PASSWORD}
     volumes:
       - ./e2e:/e2e
     working_dir: /e2e

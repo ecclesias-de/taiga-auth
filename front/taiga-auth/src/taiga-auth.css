@@ -1,0 +1,17 @@
+/* taiga-auth: hide Taiga's standard forms (login/register via the plugin only) */
+.invitation-form > form.login-form,
+.invitation-form > form.register-form,
+.invitation-form .contrib-plugins-wrapper > label { display: none !important; }
+.taiga-auth { display: flex; flex-direction: column; gap: .75rem; width: 100%; }
+.taiga-auth-step { display: flex; flex-direction: column; gap: .6rem; }
+.taiga-auth-title { font-size: 1.2rem; font-weight: 600; margin: 0 0 .25rem; }
+.taiga-auth-hint { font-size: .85rem; color: #6b7280; margin: 0; }
+.taiga-auth input { width: 100%; box-sizing: border-box; }
+.taiga-auth-primary { width: 100%; }
+.taiga-auth-qr svg { width: 200px; height: 200px; background: #fff; display: block; margin: 0 auto; }
+.taiga-auth-secret { word-break: break-all; user-select: all; }
+.taiga-auth-codes { columns: 2; list-style: none; padding: 0; font-family: monospace; }
+.taiga-auth-settings { max-width: 40rem; }
+.taiga-auth-settings button { margin: .25rem .5rem .25rem 0; }
+.taiga-auth-settings table { width: 100%; border-collapse: collapse; }
+.taiga-auth-settings td, .taiga-auth-settings th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #e5e7eb; }

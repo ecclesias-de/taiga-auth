@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taiga-contrib-mfa"
+version = "0.1.0"
+description = "Taiga: password + TOTP for local accounts (login type local_mfa)"
+license = {text = "MPL-2.0"}
+requires-python = ">=3.10"
+dependencies = ["pyotp==2.9.0", "taiga-contrib-authcore"]
+
+[tool.setuptools.packages.find]
+include = ["taiga_contrib_mfa*"]
+
+[tool.setuptools.package-data]
+taiga_contrib_mfa = ["templates/**/*.html"]

@@ -191,3 +191,15 @@ def test_password_from_recovery_blocked_for_service(client):
 def test_admin_hidden_outside_networks(client):
     assert client.get("/admin/").status_code == 404
     assert client.get("/admin/", REMOTE_ADDR="10.99.0.5").status_code in (200, 302)
+
+
+# --- invitation method (frontend) ------------------------------------------------
+def test_invitation_method(client):
+    make_idp("tine-b", email_domains=["partner.test"])
+    m1 = f.MembershipFactory(user=None, email="bob@partner.test")
+    m2 = f.MembershipFactory(user=None, email="carla@freelancer.test")
+    r = client.get(f"/api/v1/auth-ext/core/invitation/{m1.token}")
+    assert r.json() == {"method": "idp", "idp": "tine-b", "label": "tine-b", "logo_url": ""}
+    r = client.get(f"/api/v1/auth-ext/core/invitation/{m2.token}")
+    assert r.json() == {"method": "local"} and "freelancer" not in r.content.decode()
+    assert client.get("/api/v1/auth-ext/core/invitation/nope").status_code == 404

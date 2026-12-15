@@ -14,7 +14,7 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Findings:
   - Crash cause: host `nofile`=2^30 → Erlang/RabbitMQ allocated GBs. Fix: `ulimits.nofile` + `mem_limit` for every service.
   - Tine install needs >640 MB peak (limit 1.5 GB). Steady state is about 160 MB.
-  - Tine JSON-RPC: `SSO.searchRelyingPartys` (sic), there is no `searchRelyingParties`. `client_id` = RP `name`. Token endpoint supports only `client_secret_basic`.
+  - Tine JSON-RPC: `SSO.searchRelyingPartys` (sic), there is no `searchRelyingParties`. `client_id` = RP `name`. Token endpoint: `client_secret_basic` (no `client_secret_post`; `private_key_jwt` advertised, untested).
   - The Tine login page pre-fills `TINE20_LOGIN_USERNAME/PASSWORD` (variables for the auto-install). Do not set them in production (→ BETRIEB.md).
   - `mcr.microsoft.com` and the Playwright browser CDN are not reachable, so the e2e image uses python-slim + Debian chromium (`executable_path`).
 

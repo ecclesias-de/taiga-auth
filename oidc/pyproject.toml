@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taiga-contrib-oidcmulti"
+version = "0.1.0"
+description = "Taiga: OIDC login with several IdPs (Authorization Code + PKCE), assignment via (issuer, sub)"
+license = {text = "MPL-2.0"}
+requires-python = ">=3.10"
+dependencies = ["authlib==1.9.11", "taiga-contrib-authcore"]  # authlib brings joserfc
+
+[tool.setuptools.packages.find]
+include = ["taiga_contrib_oidcmulti*"]

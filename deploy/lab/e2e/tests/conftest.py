@@ -80,6 +80,7 @@ def lab_project(admin_api):
 
 
 def invite(admin_api, project, email, role_slug=None):
+    requests.delete("http://mail.test:8025/api/v1/search", params={"query": f"to:{email}"})  # old mails
     roles = {r["slug"]: r["id"] for r in project["roles"]}
     role = roles[role_slug] if role_slug else roles.get("front", next(iter(roles.values())))
     r = admin_api.post(f"{API}/memberships", json={"project": project["id"], "role": role, "username": email})
@@ -153,6 +154,8 @@ def pytest_runtest_makereport(item, call):
 @pytest.fixture
 def page(browser, request):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    # no internet in tests: only *.test hosts (the mock IdP otherwise loads CDN assets that block rendering)
+    ctx.route(re.compile(r"^https?://(?![^/:]+\.test[/:])"), lambda route: route.abort())
     pg = ctx.new_page()
     pg.set_default_timeout(20000)
     logs = []
@@ -162,7 +165,10 @@ def page(browser, request):
     rep = getattr(request.node, "rep_call", None)
     if rep is not None and rep.failed:
         os.makedirs("/e2e/results", exist_ok=True)
-        pg.screenshot(path=f"/e2e/results/{request.node.name}.png", full_page=True)
+        try:
+            pg.screenshot(path=f"/e2e/results/{request.node.name}.png", full_page=True, timeout=5000)
+        except Exception as e:  # noqa: BLE001 – best effort
+            logs.append(f"screenshot failed: {e}")
         with open(f"/e2e/results/{request.node.name}.log", "w") as fh:
             fh.write(pg.url + "\n" + "\n".join(logs))
     ctx.close()
@@ -171,3 +177,67 @@ def page(browser, request):
 def taiga_token(page):
     raw = page.evaluate("() => window.localStorage.getItem('token')")
     return json.loads(raw) if raw else None  # Taiga stores JSON-encoded
+
+
+# ---------------------------------------------------------------- OIDC helpers
+def tine_login(page, username, password=None, pin=None):
+    """On the Tine SSO login page: username/password, then the PIN dialog (MFA)."""
+    page.wait_for_selector("input[name=username]", timeout=30000)
+    page.fill("input[name=username]", username)
+    page.fill("input[name=password]", password or USER_PW)
+    page.keyboard.press("Enter")
+    pin_input = page.locator(".modal-dialog input").first
+    pin_input.wait_for(timeout=20000)
+    pin_input.click()
+    pin_input.press_sequentially(pin or PIN, delay=40)
+    page.locator(".modal-dialog button", has_text="Ok").click()
+
+
+def taiga_email_step(page, email):
+    page.goto(f"{TAIGA}/login")
+    page.fill(".taiga-auth input[name=email]", email)
+    page.click(".taiga-auth button[type=submit]")
+
+
+def mock_idp_login(page, sub, claims):
+    page.wait_for_selector("textarea[name=claims]", timeout=30000)
+    page.fill("input[name=username]", sub)
+    page.fill("textarea[name=claims]", json.dumps(claims))
+    page.click("input[type=submit]", no_wait_after=True)
+    page.wait_for_url("http://taiga.test/**", wait_until="domcontentloaded", timeout=30000)
+
+
+class TineAdmin:
+    def __init__(self, base):
+        self.base, self.s, self.i = base, requests.Session(), 0
+        self.s.headers.update({"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest",
+                               "X-Tine20-Request-Type": "JSON"})
+        res = self.call("Tinebase.login", username="tineadmin", password=os.environ["TINE_ADMIN_PASSWORD"],
+                        MFAUserConfigId="lab-admin-pin", MFAPassword=PIN)
+        self.s.headers["X-Tine20-JsonKey"] = res["jsonKey"]
+        self.s.cookies.set("TINE20SESSID", res["sessionId"])
+
+    def call(self, method, **params):
+        self.i += 1
+        r = self.s.post(f"{self.base}/index.php", json={"jsonrpc": "2.0", "method": method, "params": params,
+                                                         "id": self.i}, timeout=60).json()
+        if "error" in r:
+            raise RuntimeError(r["error"])
+        return r["result"]
+
+    def user_id(self, login):
+        res = self.call("Admin.getUsers", filter=login, sort="accountLoginName", dir="ASC", start=0, limit=50)
+        return next(u["accountId"] for u in res["results"] if u["accountLoginName"] == login)
+
+    def create_user(self, login, email, first="Test", last="User"):
+        groups = self.call("Admin.getGroups", filter="Users", sort="name", dir="ASC", start=0, limit=50)
+        gid = next(g["id"] for g in groups["results"] if g["name"] == "Users")
+        return self.call("Admin.saveUser", recordData={
+            "accountPrimaryGroup": gid, "accountLoginName": login, "accountFirstName": first,
+            "accountLastName": last, "accountEmailAddress": email, "accountPassword": USER_PW,
+            "accountStatus": "enabled",
+            "mfa_configs": [{"id": f"lab-pin-{login}", "mfa_config_id": "PIN",
+                             "config_class": "Tinebase_Model_MFA_PinUserConfig", "config": {"pin": PIN}}]})
+
+    def set_state(self, login, state):
+        return self.call("Admin.setAccountState", accountIds=[self.user_id(login)], status=state)

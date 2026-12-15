@@ -15,3 +15,4 @@
 .taiga-auth-settings button { margin: .25rem .5rem .25rem 0; }
 .taiga-auth-settings table { width: 100%; border-collapse: collapse; }
 .taiga-auth-settings td, .taiga-auth-settings th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #e5e7eb; }
+.taiga-auth-error { background: #fdecea; color: #8a1c13; padding: .6rem .8rem; border-radius: 4px; margin: 0; }

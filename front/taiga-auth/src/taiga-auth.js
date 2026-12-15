@@ -22,6 +22,9 @@
     idp_error: "The identity provider reported an error.",
   };
 
+  // OIDC codes already processed (the directive can be linked several times during the return)
+  const handledOidc = new Set();
+
   function apiBase($config) {
     const api = $config.get("api");
     return api.endsWith("/") ? api : api + "/";
@@ -52,6 +55,7 @@
   // ------------------------------------------------------------------ login
   const LOGIN_TEMPLATE = `
 <div class="taiga-auth" ng-cloak>
+  <p class="taiga-auth-error" role="alert" ng-if="vm.error">{{ vm.error }}</p>
   <div class="taiga-auth-step" ng-if="vm.step == 'loading'"><p>…</p></div>
 
   <form class="taiga-auth-step" ng-if="vm.step == 'email'" ng-submit="vm.discover()" novalidate>
@@ -130,6 +134,8 @@
       // parser drop our nested <form ng-if> tags (and with them the ng-ifs).
       $el.html(LOGIN_TEMPLATE);
       $compile($el.contents())($scope);
+      // Taiga's tg-login listens for every submit in its container (and would send type=normal)
+      $el[0].addEventListener("submit", (e) => e.stopPropagation());
       const api = apiBase($config);
       const vm = ($scope.vm = { step: "loading", busy: false, email: "", reg: {} });
       const invitationToken = $routeParams.token && $location.path().indexOf("/invitation/") === 0
@@ -139,27 +145,32 @@
       const notify = (msg) => $confirm.notify("light-error", msg);
       const fail = (fallback) => (resp) => { vm.busy = false; notify(errMsg(resp, fallback)); };
 
+      const abs = (u) => (u && u.charAt(0) !== "/" ? "/" + u : u);  // $navUrls returns "project/x"
       function nextUrl() {
         if (invitationToken && $scope.invitation && $scope.invitation.project_slug) {
-          return $navUrls.resolve("project", { project: $scope.invitation.project_slug });
+          return abs($navUrls.resolve("project", { project: $scope.invitation.project_slug }));
         }
         const next = $routeParams.next;
         if (next && next !== $navUrls.resolve("login") && next.charAt(0) === "/" && next.charAt(1) !== "/") {
           return next;
         }
-        return $navUrls.resolve("home");
+        return abs($navUrls.resolve("home"));
       }
 
       function done() {
         vm.busy = false;
         $events.setupConnection();
+        // path, search and hash in one step (replace: the OIDC code must not end up in the history)
         $location.search({});
+        $location.hash(null);
         $location.path(nextUrl());
+        $location.replace();
       }
 
       vm.reset = () => { vm.step = "email"; vm.pw = ""; vm.code = ""; ticket = null; };
 
       vm.discover = () => {
+        vm.error = null;
         if (!vm.email || vm.email.indexOf("@") < 1) { notify("Please enter your email address."); return; }
         vm.busy = true;
         $http.post(api + "auth-ext/oidc/discover", { email: vm.email }).then((r) => {
@@ -239,19 +250,26 @@
 
       // --- start -----------------------------------------------------------
       function handleOidcReturn() {
-        const hash = ($window.location.hash || "").replace(/^#/, "");
+        const hash = ($location.hash() || ($window.location.hash || "").replace(/^#/, ""));
         const params = new URLSearchParams(hash);
         if (!params.has("oidc_code") && !params.has("oidc_error")) return false;
-        // remove code from the address bar/history immediately
-        $window.history.replaceState(null, "", $window.location.pathname + $window.location.search);
+        // Do NOT change the URL before the exchange: a hash-only change via $location triggers a
+        // full reload in Taiga's routing (aborts the request). done() clears the hash.
+        const key = params.get("oidc_code") || params.get("oidc_error");
+        if (handledOidc.has(key)) { vm.step = "loading"; return true; }
+        handledOidc.add(key);
         if (params.has("oidc_error")) {
+          // leave the hash alone (a hash-only change reloads the page, the message would be lost)
           vm.step = "email";
-          notify(OIDC_ERRORS[params.get("oidc_error")] || OIDC_ERRORS.denied);
+          vm.error = OIDC_ERRORS[params.get("oidc_error")] || OIDC_ERRORS.denied;
+          notify(vm.error);
           return true;
         }
         vm.step = "loading";
         $auth.login({ code: params.get("oidc_code") }, "oidc").then(done, (resp) => {
-          vm.step = "email"; notify(errMsg(resp, OIDC_ERRORS.expired));
+          vm.step = "email";
+          vm.error = errMsg(resp, OIDC_ERRORS.expired);
+          notify(vm.error);
         });
         return true;
       }

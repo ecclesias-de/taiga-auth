@@ -37,3 +37,12 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Front image: `defaultLoginEnabled=false`, `publicRegisterEnabled=false`, only our plugin.
 - Lab: `SESSION/CSRF_COOKIE_SECURE=False` (http only), Taiga bootstrap `deploy/lab/bootstrap/taiga.sh` (breakglass admin + lab TOTP, IdPs, project "Lab", role "Agent").
 - Tests: `make lab-unit` 42 passed. E2E (Playwright/Chromium in the lab network): #3, #4, #5, #6, #7, #18 + Security page → 7 passed, stable in two runs in a row.
+
+## Milestone 5 – oidcmulti ✔ (15.12.2026)
+- Package `oidc/taiga_contrib_oidcmulti` (authlib 1.9.11 for the code flow with PKCE S256; ID token validation with `joserfc`, because `authlib.jose` is deprecated): `discover`, `{slug}/start`, `{slug}/callback`, login type `oidc` (single-use code, 60 s, bound to the state **and** to an HttpOnly browser cookie → protection against login CSRF/code injection). No Taiga tokens in URLs. The code lives in the hash fragment and is single use.
+- Validation: signature via JWKS (cache 1 h, reload on unknown `kid` at most every 60 s = key rotation), exact `iss`, `aud`/`azp`, `exp`/`iat` with ≤ 60 s leeway, `nonce`, MFA (`amr`/`acr` with `require_claim`). Userinfo as a fallback for `email`/`name` (Tine) with a `sub` check.
+- Account assignment only via `(idp, sub)`. First link only with a verified email (or `email_trusted`) **and** a matching domain, via invitation or `allow_auto_provision`. Existing accounts are **never** taken over by email (exception: admin pre-assignment mode=idp for this IdP without an identity).
+- Frontend: email → discover → redirect, return via `#oidc_code`. Pitfalls in Taiga's routing: a hash-only change via `$location` reloads the page (aborts the exchange) → hash only cleared together with the path change. Taiga's `tg-login` reacts to every submit in the container → `stopPropagation`. Errors are also shown inline.
+- E2E infrastructure: browser blocks everything outside `*.test` (the mock IdP otherwise loads CDN assets), per run a fresh partner user in Tine B via JSON-RPC, old invitation mails are deleted.
+- Tests: `make lab-unit` 74 passed (incl. #8–#11, #2 at unit level, key rotation, invalid tokens, takeover attempts). E2E #1, #2, #8, #9, #10, #11, #17 + everything before: **14 passed**, stable in two runs.
+- #17 is documented as Phase-1 behavior (OFFENE_FRAGEN #3).

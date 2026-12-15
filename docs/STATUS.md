@@ -60,3 +60,33 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - `docs/BETRIEB.md`: images, environment/secrets, IdP registration, rollout (incl. `authcore_assign_idp` for pre-assigning internal users), running it (audit, admin actions, key rotation), rollback (tested in the lab), Taiga upgrades.
 - `docs/UPSTREAM.md`: small core PR (allowed login types, `pre_token_issue`/claims hook, refresh hook), findings B1–B8 (incl. refresh without user check, rotated refresh tokens not in `OutstandingToken`, ineffective `ATOMIC_REQUESTS`, plugin slot inside the form). Nothing submitted.
 - New commands: `authcore_assign_idp`, `authcore_rotate_keys`, `authcore_cleanup` (+ tests, 93 unit tests).
+
+## Reproducibility ✔ (15.12.2026)
+From scratch on the lab host: `make lab-down && make images && make lab-up && make lab-seed && make lab-test` → exit 0, **93 unit tests + 20 E2E tests passed** (about 25 min, mostly the Tine install).
+
+## Coverage of the acceptance tests (§7)
+| # | E2E | Unit | Note |
+|---|---|---|---|
+| 1 | ✔ | – | Alice via Tine A + PIN |
+| 2 | ✔ | ✔ | fresh partner user in Tine B per run |
+| 3 | ✔ | ✔ | |
+| 4 | ✔ | ✔ | audit checked via the Django admin (MFA login) |
+| 5 | ✔ | ✔ | |
+| 6 | ✔ | ✔ | |
+| 7 | ✔ | ✔ | |
+| 8 | ✔ | ✔ | mock IdP |
+| 9 | ✔ | ✔ | |
+| 10 | ✔ | ✔ | |
+| 11 | ✔ | ✔ | callback and code replay |
+| 12 | ✔ | ✔ | |
+| 13 | ✔ | ✔ | history: "Alice Intern (Agent)" |
+| 14 | ✔ (revoked) | ✔ (expired + revoked) | |
+| 15 | ✔ (breakglass) | ✔ (idp stale, TOTP) | the IdP case needs artificially aged `auth_time` → unit |
+| 16 | ✔ | ✔ | |
+| 17 | ✔ | (core: deactivation → epoch) | Phase 1 documented, OFFENE_FRAGEN #3 |
+| 18 | ✔ | ✔ | |
+
+## Still open
+- Phase 2 tokens from Tine (`act`, RFC 8693): interfaces not prepared yet.
+- Decisions in `docs/OFFENE_FRAGEN.md` (in particular #9 first-time TOTP setup).
+- Nothing pushed or submitted upstream (needs approval).

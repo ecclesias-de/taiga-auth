@@ -55,3 +55,8 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Frontend: userSettings "Access tokens".
 - Tests: `make lab-unit` **90 passed**. E2E #12, #13 (history shows "Alice Intern (Agent)"), #14 (revoked via UI → 401; expiry in the unit test), #15 (breakglass; idp-stale and TOTP in the unit test), #16 → full suite **20 passed**, stable in two runs.
 - **Not done:** Phase 2 (accepting Tine JWT access tokens with `act`) – according to the concept, only once Tine delivers token exchange; the interfaces are not prepared yet.
+
+## Milestone 8 – Operations docs ✔ (15.12.2026)
+- `docs/BETRIEB.md`: images, environment/secrets, IdP registration, rollout (incl. `authcore_assign_idp` for pre-assigning internal users), running it (audit, admin actions, key rotation), rollback (tested in the lab), Taiga upgrades.
+- `docs/UPSTREAM.md`: small core PR (allowed login types, `pre_token_issue`/claims hook, refresh hook), findings B1–B8 (incl. refresh without user check, rotated refresh tokens not in `OutstandingToken`, ineffective `ATOMIC_REQUESTS`, plugin slot inside the form). Nothing submitted.
+- New commands: `authcore_assign_idp`, `authcore_rotate_keys`, `authcore_cleanup` (+ tests, 93 unit tests).

@@ -9,6 +9,7 @@ images:            ## build Taiga base image (pinned commit) and plugin images
 
 lab-up:            ## start in stages (Taiga, then Tine A, then Tine B), so memory peaks don't stack up
 	$(LAB) up -d taiga-gateway taiga-async mailpit mock-idp
+	./deploy/lab/bootstrap/wait-taiga.sh
 	$(LAB) up -d tine-a-web
 	./deploy/lab/bootstrap/wait.sh tine-a.test
 	$(LAB) up -d tine-b-web
@@ -16,7 +17,7 @@ lab-up:            ## start in stages (Taiga, then Tine A, then Tine B), so memo
 
 lab-reload: images ## build images, recreate Taiga containers, restart gateway (nginx caches IPs)
 	$(LAB) up -d --force-recreate taiga-back taiga-async taiga-front
-	$(LAB) restart taiga-gateway
+	./deploy/lab/bootstrap/wait-taiga.sh
 
 lab-seed:          ## bootstrap Tine A/B and Taiga (idempotent)
 	./deploy/lab/bootstrap/tine.sh

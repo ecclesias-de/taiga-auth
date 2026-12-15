@@ -203,3 +203,37 @@ def test_invitation_method(client):
     r = client.get(f"/api/v1/auth-ext/core/invitation/{m2.token}")
     assert r.json() == {"method": "local"} and "freelancer" not in r.content.decode()
     assert client.get("/api/v1/auth-ext/core/invitation/nope").status_code == 404
+
+
+# --- operations commands ---------------------------------------------------------------
+def test_assign_idp_command():
+    from django.core.management import call_command
+    idp = make_idp("tine-a", email_domains=["intern.test"])
+    u1 = user_with_policy("local_mfa", email="u1@intern.test")
+    u2 = user_with_policy("breakglass", email="u2@intern.test")
+    u3 = user_with_policy("local_mfa", email="u3@freelancer.test")
+    call_command("authcore_assign_idp", domain="intern.test", idp="tine-a")  # dry-run
+    u1.auth_policy.refresh_from_db()
+    assert u1.auth_policy.mode == "local_mfa"
+    call_command("authcore_assign_idp", domain="intern.test", idp="tine-a", apply=True)
+    for u in (u1, u2, u3):
+        u.auth_policy.refresh_from_db()
+    assert (u1.auth_policy.mode, u2.auth_policy.mode, u3.auth_policy.mode) == ("idp", "breakglass", "local_mfa")
+
+
+def test_rotate_keys_command(settings):
+    from cryptography.fernet import Fernet
+    from django.core.management import call_command
+    old = settings.TAIGA_AUTH["ENC_KEYS"][0]
+    idp = make_idp("rot")
+    new = Fernet.generate_key().decode()
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "ENC_KEYS": [new, old]}
+    call_command("authcore_rotate_keys")
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "ENC_KEYS": [new]}
+    idp.refresh_from_db()
+    assert idp.client_secret == "s3cret"
+
+
+def test_cleanup_command():
+    from django.core.management import call_command
+    call_command("authcore_cleanup")

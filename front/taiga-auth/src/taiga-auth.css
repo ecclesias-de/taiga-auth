@@ -16,3 +16,6 @@
 .taiga-auth-settings table { width: 100%; border-collapse: collapse; }
 .taiga-auth-settings td, .taiga-auth-settings th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #e5e7eb; }
 .taiga-auth-error { background: #fdecea; color: #8a1c13; padding: .6rem .8rem; border-radius: 4px; margin: 0; }
+.taiga-auth-tokens label { display: flex; gap: .5rem; align-items: center; }
+.taiga-auth-newtoken { background: #ecfdf5; padding: .8rem; border-radius: 4px; margin: 1rem 0; }
+.taiga-auth-inactive { opacity: .5; }

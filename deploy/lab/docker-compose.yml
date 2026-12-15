@@ -28,7 +28,7 @@ x-back-env: &back-env
   CSRF_COOKIE_SECURE: "False"      # lab is http only
   # --- taiga-auth plugins ---
   TAIGA_AUTH_ENABLED: ${TAIGA_AUTH_ENABLED:-True}
-  TAIGA_AUTH_PLUGINS: ${TAIGA_AUTH_PLUGINS-mfa,oidcmulti}
+  TAIGA_AUTH_PLUGINS: ${TAIGA_AUTH_PLUGINS-mfa,oidcmulti,agenttokens}
   TAIGA_AUTH_ENC_KEY: ${TAIGA_AUTH_ENC_KEY}
   TAIGA_AUTH_LAB: "True"            # lab only: allows http issuers (AUTHLIB_INSECURE_TRANSPORT)
   AUTHLIB_INSECURE_TRANSPORT: "1"   # lab only

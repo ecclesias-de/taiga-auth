@@ -46,3 +46,12 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - E2E infrastructure: browser blocks everything outside `*.test` (the mock IdP otherwise loads CDN assets), per run a fresh partner user in Tine B via JSON-RPC, old invitation mails are deleted.
 - Tests: `make lab-unit` 74 passed (incl. #8–#11, #2 at unit level, key rotation, invalid tokens, takeover attempts). E2E #1, #2, #8, #9, #10, #11, #17 + everything before: **14 passed**, stable in two runs.
 - #17 is documented as Phase-1 behavior (OFFENE_FRAGEN #3).
+
+## Milestone 6 – agenttokens ✔ (15.12.2026)
+- Package `tokens/taiga_contrib_agenttokens`: `AccessToken` (format `tgat_<prefix8>_<secret 256 bit>`, only SHA-256 stored, constant-time comparison, expiry mandatory ≤ 90 days, scopes `read`/`write`, optional `allowed_paths` (only narrow the allowlist) and `allowed_project_ids` (best effort)), `AgentTwin`.
+- `AgentTokenAuthentication` before `PolicyJWTAuthentication`: only reacts to `Bearer tgat_…`. Scope (`read` = GET/HEAD/OPTIONS), path allowlist (stories, tasks, history/comments, attachments, projects/statuses read-only) and blocklist (`/users`, `/memberships`, `/roles`, `/auth*`, token management, webhooks, importer/exporter, …) are enforced in `authenticate()`. Token owner only with a policy of `service`/`idp`/`local_mfa`. `last_used_*` at most once per minute, audit `token_used` at most once per hour per token.
+- Endpoints `/api/v1/auth-ext/tokens/` (JWT only): list, create (fresh proof: `idp` → `auth_time` ≤ 10 min, otherwise `reauth_required` + button "sign in again" with `prompt=login&max_age=0`; `local_mfa` → current TOTP; breakglass/service → no), revoke. Plaintext only once.
+- Twins: Django admin "Agent twin → add" (owner) creates "First Last (Agent)" with mode=service and an unusable password. Membership through Taiga's normal member management (role "Agent", **by email address** of the twin – Taiga only accepts usernames for "contacts"). Command `agenttokens_create_twin`.
+- Frontend: userSettings "Access tokens".
+- Tests: `make lab-unit` **90 passed**. E2E #12, #13 (history shows "Alice Intern (Agent)"), #14 (revoked via UI → 401; expiry in the unit test), #15 (breakglass; idp-stale and TOTP in the unit test), #16 → full suite **20 passed**, stable in two runs.
+- **Not done:** Phase 2 (accepting Tine JWT access tokens with `act`) – according to the concept, only once Tine delivers token exchange; the interfaces are not prepared yet.

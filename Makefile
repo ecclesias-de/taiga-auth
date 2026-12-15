@@ -1,0 +1,31 @@
+# taiga-auth: lab targets (see docs/STATUS.md, deploy/lab/)
+LAB := cd deploy/lab && docker compose --env-file .env.lab
+UPSTREAM_BACK_REF ?= ac6755f
+
+.PHONY: images lab-up lab-seed lab-test lab-unit lab-down lab-ps
+
+images:            ## build Taiga base image (pinned commit) and plugin images
+	./deploy/build-images.sh $(UPSTREAM_BACK_REF)
+
+lab-up:            ## start in stages (Taiga, then Tine A, then Tine B), so memory peaks don't stack up
+	$(LAB) up -d taiga-gateway taiga-async mailpit mock-idp
+	$(LAB) up -d tine-a-web
+	./deploy/lab/bootstrap/wait.sh tine-a.test
+	$(LAB) up -d tine-b-web
+	./deploy/lab/bootstrap/wait.sh tine-b.test
+
+lab-seed:          ## bootstrap Tine A/B and Taiga (idempotent)
+	./deploy/lab/bootstrap/tine.sh
+	./deploy/lab/bootstrap/taiga.sh
+
+lab-unit:          ## pytest of the plugins in the taiga-back container
+	./deploy/lab/bootstrap/unit.sh
+
+lab-test: lab-unit ## unit tests plus E2E (Playwright in the lab network)
+	$(LAB) --profile test run --rm e2e pytest -q tests
+
+lab-ps:
+	$(LAB) ps
+
+lab-down:          ## stop everything, including volumes
+	$(LAB) --profile test down -v --remove-orphans

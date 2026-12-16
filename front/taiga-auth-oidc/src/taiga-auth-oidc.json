@@ -1,0 +1,5 @@
+{
+  "isPack": true,
+  "js": "plugins/taiga-auth-oidc/taiga-auth-oidc.js",
+  "plugins": []
+}

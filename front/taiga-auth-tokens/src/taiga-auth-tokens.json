@@ -1,0 +1,8 @@
+{
+  "isPack": true,
+  "js": "plugins/taiga-auth-tokens/taiga-auth-tokens.js",
+  "plugins": [
+    {"name": "Access tokens", "slug": "taiga-auth-tokens", "description": "Tokens for agents",
+     "type": "userSettings", "module": "taigaContrib.taigaAuthTokens", "template": "/plugins/taiga-auth-tokens/tokens.html"}
+  ]
+}

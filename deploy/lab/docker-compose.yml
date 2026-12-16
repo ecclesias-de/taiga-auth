@@ -146,6 +146,9 @@ services:
       TAIGA_URL: ${TAIGA_SCHEME}://${TAIGA_DOMAIN}
       TAIGA_WEBSOCKETS_URL: ws://${TAIGA_DOMAIN}
       TAIGA_SUBPATH: ""
+      # same plugin selection as taiga-back (taiga-auth-entrypoint.sh)
+      TAIGA_AUTH_ENABLED: ${TAIGA_AUTH_ENABLED:-True}
+      TAIGA_AUTH_PLUGINS: ${TAIGA_AUTH_PLUGINS-mfa,oidcmulti,agenttokens}
     networks: [lab]
 
   taiga-events:

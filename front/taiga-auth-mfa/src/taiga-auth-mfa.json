@@ -1,0 +1,8 @@
+{
+  "isPack": true,
+  "js": "plugins/taiga-auth-mfa/taiga-auth-mfa.js",
+  "plugins": [
+    {"name": "Security", "slug": "taiga-auth-security", "description": "Two-factor authentication",
+     "type": "userSettings", "module": "taigaContrib.taigaAuthMfa", "template": "/plugins/taiga-auth-mfa/security.html"}
+  ]
+}

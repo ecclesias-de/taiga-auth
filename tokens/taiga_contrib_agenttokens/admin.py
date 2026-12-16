@@ -32,9 +32,13 @@ class AgentTwinForm(forms.ModelForm):
 @admin.register(AgentTwin)
 class AgentTwinAdmin(admin.ModelAdmin):
     form = AgentTwinForm
-    list_display = ("twin", "owner", "agent_type", "created_at")
+    list_display = ("twin_username", "twin", "owner", "agent_type", "created_at")
     raw_id_fields = ("owner",)
     search_fields = ("twin__username", "owner__username")
+
+    @admin.display(description="twin username", ordering="twin__username")
+    def twin_username(self, obj):
+        return obj.twin.username
 
     def get_readonly_fields(self, request, obj=None):
         return ("owner", "agent_type") if obj else ()

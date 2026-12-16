@@ -3,11 +3,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *
- * userSettings "Access tokens": tokens for agents (for yourself and your own twins).
+ * taiga-auth-tokens: user settings "Access tokens" (tg-taiga-auth-tokens), tokens for agents
+ * (for yourself and your own twins). Fresh proof: TOTP (local accounts, needs taiga-auth-mfa in the
+ * backend) or a fresh IdP login via the capability "reauth" (provided by taiga-auth-oidc).
  */
 (function () {
   "use strict";
-  const P = window.taigaAuthPlugin;
 
   const TEMPLATE = `
 <section class="taiga-auth-settings taiga-auth-tokens">
@@ -29,7 +30,7 @@
     <p class="taiga-auth-hint" ng-if="tk.data.mode == 'idp'">Creating a token requires a company login
       from the last 10 minutes.</p>
     <button class="btn-small" type="submit">Create token</button>
-    <button class="btn-small" type="button" ng-if="tk.reauth" ng-click="tk.reauthenticate()">Sign in again with company login</button>
+    <button class="btn-small" type="button" ng-if="tk.reauth && tk.canReauth" ng-click="tk.reauthenticate()">Sign in again with company login</button>
   </form>
 
   <div class="taiga-auth-newtoken" ng-if="tk.created">
@@ -56,9 +57,10 @@
 
   function TokensDirective($tgHttp, $config, $confirm, $window) {
     function link($scope) {
+      const P = window.taigaAuth;
       const api = P.apiBase($config);
       const url = api + "auth-ext/tokens/";
-      const tk = ($scope.tk = { form: { scope: "read", expires_in_days: 30 } });
+      const tk = ($scope.tk = { form: { scope: "read", expires_in_days: 30 }, canReauth: !!P.capability("reauth") });
       const load = () => $tgHttp.get(url).then((r) => {
         tk.data = r.data;
         if (!tk.form.user_id && r.data.targets.length) {
@@ -79,8 +81,7 @@
         });
       };
       tk.reauthenticate = () => {
-        $window.location.href = api + "auth-ext/oidc/" + encodeURIComponent(tk.data.idp) +
-          "/start?reauth=1&next=" + encodeURIComponent("/user-settings/contrib/taiga-auth-tokens");
+        P.capability("reauth")($config, $window, tk.data.idp, "/user-settings/contrib/taiga-auth-tokens");
       };
       tk.revoke = (t) => {
         $tgHttp.post(url + t.id + "/revoke", {}).then(load, (resp) => $confirm.notify("light-error", P.errMsg(resp)));
@@ -90,5 +91,6 @@
     return { restrict: "EA", scope: true, template: TEMPLATE, link: link };
   }
 
-  P.module.directive("tgTaigaAuthTokens", ["$tgHttp", "$tgConfig", "$tgConfirm", "$window", TokensDirective]);
+  angular.module("taigaContrib.taigaAuthTokens", [])
+    .directive("tgTaigaAuthTokens", ["$tgHttp", "$tgConfig", "$tgConfirm", "$window", TokensDirective]);
 })();

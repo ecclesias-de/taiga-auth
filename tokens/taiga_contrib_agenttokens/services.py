@@ -39,7 +39,7 @@ def create_twin(owner, agent_type="", by=None, request=None):
 
 def token_targets(user):
     """For whom may `user` create tokens? Themselves + their twins."""
-    return [user] + [t.twin for t in AgentTwin.objects.select_related("twin").filter(owner=user)]
+    return [user] + [t.twin for t in AgentTwin.objects.select_related("twin").filter(owner=user).order_by("id")]
 
 
 def create_token(*, creator, target, name, scopes, expires_in_days, allowed_paths=None,

@@ -1,10 +1,14 @@
-# taiga-front with the taiga-auth plugin. Standard login off, plugin as the only login.
+# taiga-front with the taiga-auth front plugins. Standard login off, taiga-auth as the only login.
+# Which plugins are active is decided at container start (taiga-auth-entrypoint.sh,
+# env TAIGA_AUTH_PLUGINS / TAIGA_AUTH_ENABLED), like in the backend.
 ARG BASE=taigaio/taiga-front:latest
 FROM ${BASE}
-COPY front/taiga-auth/dist /usr/share/nginx/html/plugins/taiga-auth
+COPY front/dist/ /usr/share/nginx/html/plugins/
+COPY deploy/taiga-front/taiga-auth-entrypoint.sh /docker-entrypoint.d/29_taiga_auth.sh
 RUN set -eux; T=/usr/share/nginx/html/conf.json.template; \
-    sed -i 's#"contribPlugins": ${CONTRIB_PLUGINS}#"contribPlugins": ["plugins/taiga-auth/taiga-auth.json"]#' $T; \
+    sed -i 's#"contribPlugins": ${CONTRIB_PLUGINS}#"contribPlugins": __TAIGA_AUTH_CONTRIB__#' $T; \
     sed -i 's#"defaultLoginEnabled": true#"defaultLoginEnabled": false#' $T; \
     sed -i 's#"publicRegisterEnabled": ${PUBLIC_REGISTER_ENABLED}#"publicRegisterEnabled": false#' $T; \
     sed -i 's#"defaultLoginEnabled": false,#"defaultLoginEnabled": false,\n    "loginFormType": "local_mfa",#' $T; \
-    grep -q 'plugins/taiga-auth/taiga-auth.json' $T; grep -q '"defaultLoginEnabled": false' $T
+    grep -q '__TAIGA_AUTH_CONTRIB__' $T; grep -q '"defaultLoginEnabled": false' $T; \
+    cp $T $T.taiga-auth; chmod +x /docker-entrypoint.d/29_taiga_auth.sh

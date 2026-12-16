@@ -2,7 +2,7 @@
 LAB := cd deploy/lab && docker compose --env-file .env.lab
 UPSTREAM_BACK_REF ?= ac6755f
 
-.PHONY: images lab-reload lab-up lab-seed lab-test lab-unit lab-down lab-ps
+.PHONY: images lab-reload lab-up lab-seed lab-test lab-test-matrix lab-unit lab-down lab-ps
 
 images:            ## build Taiga base image (pinned commit) and plugin images
 	./deploy/build-images.sh $(UPSTREAM_BACK_REF)
@@ -28,6 +28,9 @@ lab-unit:          ## pytest of the plugins in the taiga-back container
 
 lab-test: lab-unit ## unit tests plus E2E (Playwright in the lab network)
 	$(LAB) --profile test run --rm e2e pytest -q -p no:cacheprovider tests
+
+lab-test-matrix:   ## E2E with every plugin combination (recreates the Taiga containers per combination)
+	./deploy/lab/bootstrap/e2e-matrix.sh
 
 lab-ps:
 	$(LAB) ps

@@ -1,14 +1,16 @@
 # Operations: taiga-auth in Kubernetes
 
-Status: 15.12.2026 · applies to taiga-back `ac6755f` (main 02.12.2026) and `taigaio/taiga-front:latest` (05/2026)
+Status: 16.12.2026 · applies to taiga-back `ac6755f` (main 02.12.2026) and `taigaio/taiga-front:latest` (05/2026)
 
 ## 1. Components
 
 | Image | Build | Contents |
 |---|---|---|
 | `taiga-back` (+ `taiga-async`, same image) | `deploy/build-images.sh <commit>` → `deploy/taiga-back/Dockerfile` (target `runtime`) | base: `taigaio/taiga-back` **built from a pinned commit** (the published `latest` image is from 07/2026 and lacks the invitation-token fix from 10/2026). Plus the packages `taiga-contrib-authcore`, `-mfa`, `-oidcmulti`, `-agenttokens` (pip, deps: `pyotp==2.9.0`, `authlib==1.9.11` → `joserfc`). `config.append.py` is appended to `settings/config.py`. |
-| `taiga-front` | `deploy/taiga-front/build.sh` | `taigaio/taiga-front` + `/plugins/taiga-auth/` (pack manifest, JS, CSS, vendored `qrcode-generator` 2.0.4, no CDN). In `conf.json.template`: `contribPlugins`, `defaultLoginEnabled=false`, `loginFormType=local_mfa`, `publicRegisterEnabled=false`. |
+| `taiga-front` | `deploy/taiga-front/build.sh` | `taigaio/taiga-front` + `/plugins/taiga-auth{,-mfa,-oidc,-tokens}/` (one pack manifest per plugin; `taiga-auth` = login mask + registry, always on; `-mfa` with vendored `qrcode-generator` 2.0.4; no CDN). In `conf.json.template`: `defaultLoginEnabled=false`, `loginFormType=local_mfa`, `publicRegisterEnabled=false`. `contribPlugins` is set **at container start** from `TAIGA_AUTH_PLUGINS`/`TAIGA_AUTH_ENABLED` (`/docker-entrypoint.d/29_taiga_auth.sh`). |
 | Test image | target `test` | for CI only (`make lab-unit`) |
+
+**Plugin model.** `authcore` (back) and `taiga-auth` (front) are always active. They own the login entry points (`POST /api/v1/auth-ext/core/discover`, `GET …/core/invitation/<token>`, `GET …/core/methods`) and the login mask. The method plugins hook in: in the backend via `taiga_contrib_authcore.registry.register_resolver()` (`oidcmulti` → `idp`, `mfa` → `password` as fallback), in the frontend via `window.taigaAuthPlugins.push(R => R.method(...))`. Any subset of `mfa`, `oidcmulti`, `agenttokens` works. `make lab-unit` runs the authcore tests for every subset, `make lab-test-matrix` the E2E tests.
 
 Push the images to the internal registry with the commit hash as the tag (e.g. `taiga-back:ac6755f-auth0.1.0`).
 
@@ -17,7 +19,7 @@ Push the images to the internal registry with the commit hash as the tag (e.g. `
 | Variable | Production | Meaning |
 |---|---|---|
 | `TAIGA_AUTH_ENABLED` | `True` | `False` = Taiga unchanged (rollback, §6) |
-| `TAIGA_AUTH_PLUGINS` | `mfa,oidcmulti,agenttokens` | |
+| `TAIGA_AUTH_PLUGINS` | `mfa,oidcmulti,agenttokens` | any subset; set the **same value on taiga-front** (it selects the front plugins). Without `mfa`: no local logins, no Django admin (OFFENE_FRAGEN #12). Without `mfa` and `oidcmulti`: nobody can sign in (system check `authcore.W010`) |
 | `TAIGA_AUTH_ENC_KEY` | **Secret** | Fernet key(s), comma-separated, first = current. Generate: `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` |
 | `TAIGA_AUTH_TRUSTED_PROXIES` | pod CIDR of the ingress/gateway | only from there is `X-Forwarded-For` evaluated (client IP for MFA tickets, lockout, breakglass, audit) |
 | `TAIGA_AUTH_BREAKGLASS_NETWORKS` | admin VPN/office network | breakglass logins only from here |
@@ -39,6 +41,10 @@ env:
     valueFrom: {secretKeyRef: {name: taiga-auth, key: enc-key}}
   - name: TINE_A_RP_SECRET
     valueFrom: {secretKeyRef: {name: taiga-auth, key: tine-a-rp-secret}}
+# deployment taiga-front: the same two switches
+env:
+  - {name: TAIGA_AUTH_ENABLED, value: "True"}
+  - {name: TAIGA_AUTH_PLUGINS, value: "mfa,oidcmulti,agenttokens"}
 ```
 
 Ingress/gateway: all plugin endpoints are under `/api/v1/…`. No extra route is needed. The ingress must set `X-Forwarded-For` (overwrite, not append from the client).
@@ -80,7 +86,7 @@ Readiness: the image runs `migrate` in the entrypoint. In addition, the deploy j
 
 ## 6. Rollback
 
-1. `TAIGA_AUTH_ENABLED=False` on back/async and deploy the **upstream front image** (`defaultLoginEnabled=true`). Tested in the lab: `type=normal` works again right away.
+1. `TAIGA_AUTH_ENABLED=False` on back/async **and** front (the front image then renders Taiga's own login: `defaultLoginEnabled=true`, no plugins; alternatively deploy the upstream front image). Tested in the lab: `type=normal` works again right away.
 2. Consequences: MFA is off. Accounts created via OIDC have **no password** (they can set one via "Forgot password"). The plugin tables remain (no data loss).
 3. Re-enabling: tokens from the rollback period are immediately invalid again (missing claims). Policies, TOTP and identities still exist.
 
@@ -90,6 +96,7 @@ Readiness: the image runs `migrate` in the entrypoint. In addition, the deploy j
 2. `make lab-up lab-seed lab-test` (unit + E2E). Pay particular attention to:
    - `authcore.E001` (new way to issue tokens → check whether the middleware covers it, then add it to `TOKEN_ISSUE_ALLOWLIST`),
    - E2E #3/#2 (the front plugin depends on the slot structure of the invitation page),
+   - `make lab-test-matrix` (every plugin combination),
    - the `auth`/`register`/`refresh` endpoints in `taiga/auth/api.py` (middleware rules by path).
 3. Keep an eye on `docs/UPSTREAM.md`: once the core hooks are upstream, parts of the middleware can go away.
 

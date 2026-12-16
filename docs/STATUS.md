@@ -61,6 +61,14 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - `docs/UPSTREAM.md`: small core PR (allowed login types, `pre_token_issue`/claims hook, refresh hook), findings B1–B8 (incl. refresh without user check, rotated refresh tokens not in `OutstandingToken`, ineffective `ATOMIC_REQUESTS`, plugin slot inside the form). Nothing submitted.
 - New commands: `authcore_assign_idp`, `authcore_rotate_keys`, `authcore_cleanup` (+ tests, 93 unit tests).
 
+## Modular plugins ✔ (16.12.2026)
+Requested by Nelius: the login mask comes with authcore, and the other plugins hook into it, so each plugin can be used on its own.
+- **Backend:** `taiga_contrib_authcore.registry` (resolvers). `core/discover`, `core/invitation/<token>` and `core/methods` are in authcore. `oidc/discover` is gone: `oidcmulti` registers `idp`, `mfa` registers `password` (fallback, no enumeration). Without a method plugin: `{"method": "none"}` + system check `authcore.W010`. Without `mfa`: the Django admin login is refused (OFFENE_FRAGEN #12), and creating tokens for local accounts gives 403.
+- **Frontend:** four packs `taiga-auth` (mask + registry `window.taigaAuth`, plugin queue `window.taigaAuthPlugins`, load order irrelevant), `taiga-auth-mfa`, `taiga-auth-oidc` (also capability `reauth`), `taiga-auth-tokens`. The front image picks the packs at start from `TAIGA_AUTH_PLUGINS`/`TAIGA_AUTH_ENABLED`.
+- **Tests:** `test_registry.py`, `test_plugin_matrix.py` (unit, runs for all 8 subsets in `make lab-unit`), `test_09_plugin_matrix.py` (E2E, `make lab-test-matrix`, 6 combinations including core only).
+- **Verified in the lab (16.12.2026):** `make lab-test` → 108 unit tests + plugin matrix (8 subsets, authcore tests) + 20 E2E tests green. `make lab-test-matrix` → all 6 combinations green. Rollback with `TAIGA_AUTH_ENABLED=False` on back **and** front: Taiga's own login mask, UI login works (`e2e/tools/rollback_probe.py`).
+- Side fix: the E2E helper `ensure_twin` was not idempotent (it created duplicate twins on repeated runs). The twin admin list now shows the username, and `token_targets` is ordered by id.
+
 ## Reproducibility ✔ (15.12.2026)
 From scratch on the lab host: `make lab-down && make images && make lab-up && make lab-seed && make lab-test` → exit 0, **93 unit tests + 20 E2E tests passed** (about 25 min, mostly the Tine install).
 

@@ -104,3 +104,13 @@ def check_settings(app_configs=None, **kwargs):
     if mw not in settings.MIDDLEWARE:
         errors.append(checks.Error("AuthPolicyMiddleware missing", id="authcore.E006"))
     return errors
+
+
+@checks.register(checks.Tags.security)
+def check_login_methods(app_configs=None, **kwargs):
+    from . import registry
+    if not registry.methods():
+        return [checks.Warning(
+            "No login method plugin is installed: nobody can sign in.",
+            hint="Add mfa and/or oidcmulti to TAIGA_AUTH_PLUGINS.", id="authcore.W010")]
+    return []

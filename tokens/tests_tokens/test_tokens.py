@@ -171,6 +171,16 @@ def test_15_local_mfa_requires_totp(client):
     assert r.status_code == 201
 
 
+def test_local_without_mfa_plugin_cannot_create_tokens(client, monkeypatch):
+    from django.apps import apps
+    real = apps.is_installed
+    monkeypatch.setattr(apps, "is_installed", lambda name: False if name == "taiga_contrib_mfa" else real(name))
+    u = f.UserFactory()
+    set_policy(u, "local_mfa")
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "totp_code": "123456"}), **H(jwt_for(u)))
+    assert r.status_code == 403 and "mfa plugin" in r.content.decode()
+
+
 def test_only_self_or_own_twins_and_limits(client, alice, twin, idp):
     other = f.UserFactory()
     set_policy(other, "service")

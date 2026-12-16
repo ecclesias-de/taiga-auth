@@ -96,15 +96,23 @@ def alice_linked(idp):
 
 # --- discover ------------------------------------------------------------------
 def test_discover(client, idp):
-    post = lambda e: client.json.post("/api/v1/auth-ext/oidc/discover", json.dumps({"email": e})).json()
-    assert post("x@intern.test")["idp"] == "tine-a"
+    post = lambda e: client.json.post("/api/v1/auth-ext/core/discover", json.dumps({"email": e})).json()
+    assert post("x@intern.test")["method"] == "idp" and post("x@intern.test")["idp"] == "tine-a"
     local = f.UserFactory(email="carla@freelancer.test")
     set_policy(local, "local_mfa")
-    assert post("carla@freelancer.test") == post("unknown@freelancer.test") == {"local": True}
+    assert post("carla@freelancer.test") == post("unknown@freelancer.test") == {"method": "password"}
+    # a local account inside an IdP domain stays local (explicit policy wins over the domain)
+    inside = f.UserFactory(email="legacy@intern.test")
+    set_policy(inside, "local_mfa")
+    assert post("legacy@intern.test") == {"method": "password"}
     # pre-assigned user with a foreign domain
     ext = f.UserFactory(email="ext@gmail.test")
     set_policy(ext, "idp", idp)
     assert post("ext@gmail.test")["idp"] == "tine-a"
+    # disabled IdP: falls through to password
+    idp.enabled = False
+    idp.save()
+    assert post("x@intern.test") == {"method": "password"}
 
 
 def test_start_uses_pkce_state_nonce_and_cookie(client, idp, fake):

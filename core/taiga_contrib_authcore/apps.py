@@ -11,3 +11,7 @@ class AuthCoreConfig(AppConfig):
     def ready(self):
         from . import checks  # noqa: F401 – registers system checks
         from . import signals  # noqa: F401
+        # safe default; the mfa plugin (later in INSTALLED_APPS) replaces it with its TOTP form
+        from django.contrib import admin
+        from .adminlogin import DisabledAdminAuthenticationForm
+        admin.site.login_form = DisabledAdminAuthenticationForm

@@ -4,7 +4,6 @@ from datetime import timedelta
 from urllib.parse import quote, urlencode
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.utils import timezone
@@ -13,7 +12,7 @@ from taiga.base import exceptions as exc
 from taiga.base import response
 from taiga.base.api.views import APIView
 from taiga_contrib_authcore import audit, conf
-from taiga_contrib_authcore.models import IdentityProvider, UserAuthPolicy
+from taiga_contrib_authcore.models import IdentityProvider
 from taiga_contrib_authcore.policy import PolicyDenied, assert_can_issue
 
 from . import provider
@@ -49,27 +48,6 @@ def _login_redirect(next_url="", fragment=""):
     if next_url:
         url += "?" + urlencode({"next": next_url})
     return HttpResponseRedirect(url + "#" + fragment)
-
-
-class Discover(APIView):
-    """{email} -> {idp, label} or {local: true}. Unknown and local accounts get the same answer."""
-    def post(self, request, *args, **kwargs):
-        email = request.DATA.get("email")
-        if not isinstance(email, str) or "@" not in email:
-            raise exc.WrongArguments("email required")
-        email = email.strip().lower()
-        idp = None
-        user = get_user_model().objects.filter(email__iexact=email).select_related("auth_policy__idp").first()
-        pol = getattr(user, "auth_policy", None) if user else None
-        if pol is not None:
-            if pol.mode == UserAuthPolicy.MODE_IDP and pol.idp.enabled:
-                idp = pol.idp
-        else:
-            idp = next((i for i in IdentityProvider.objects.filter(enabled=True) if i.matches_email_domain(email)),
-                       None)
-        if idp is None:
-            return response.Ok({"local": True})
-        return response.Ok({"idp": idp.slug, "label": idp.label, "logo_url": idp.logo_url})
 
 
 class Start(APIView):

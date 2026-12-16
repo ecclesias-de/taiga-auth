@@ -1,6 +1,7 @@
 """Endpoints under /api/v1/auth-ext/tokens/ (JWT only – agent tokens are locked here)."""
 import time
 
+from django.apps import apps
 from django.utils.translation import gettext as _
 
 from taiga.base import exceptions as exc
@@ -47,6 +48,8 @@ def assert_fresh_proof(request, user):
                                                             "(at most 10 minutes ago).")})
         return "idp_fresh"
     # local_mfa: TOTP via the mfa plugin (with lockout)
+    if not apps.is_installed("taiga_contrib_mfa"):
+        raise exc.PermissionDenied(_("Creating tokens for local accounts requires the mfa plugin."))
     from taiga_contrib_mfa import throttle, totp
     keys = throttle.keys(user=user, ip=client_ip(request))
     throttle.assert_not_locked(keys)

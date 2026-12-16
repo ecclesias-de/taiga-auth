@@ -195,13 +195,16 @@ def test_admin_hidden_outside_networks(client):
 
 # --- invitation method (frontend) ------------------------------------------------
 def test_invitation_method(client):
+    from taiga_contrib_authcore import registry
+    if registry.methods() != ["idp", "password"]:
+        pytest.skip("needs oidcmulti + mfa")
     make_idp("tine-b", email_domains=["partner.test"])
     m1 = f.MembershipFactory(user=None, email="bob@partner.test")
     m2 = f.MembershipFactory(user=None, email="carla@freelancer.test")
     r = client.get(f"/api/v1/auth-ext/core/invitation/{m1.token}")
     assert r.json() == {"method": "idp", "idp": "tine-b", "label": "tine-b", "logo_url": ""}
     r = client.get(f"/api/v1/auth-ext/core/invitation/{m2.token}")
-    assert r.json() == {"method": "local"} and "freelancer" not in r.content.decode()
+    assert r.json() == {"method": "password"} and "freelancer" not in r.content.decode()
     assert client.get("/api/v1/auth-ext/core/invitation/nope").status_code == 404
 
 

@@ -1,5 +1,6 @@
 """Re-encrypts all secrets with the first (new) key from TAIGA_AUTH_ENC_KEY.
 Procedure: TAIGA_AUTH_ENC_KEY="<new>,<old>" -> deploy -> run this command -> remove <old>."""
+from django.apps import apps
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -15,12 +16,10 @@ class Command(BaseCommand):
             idp.client_secret_enc = crypto.rotate(idp.client_secret_enc)
             idp.save(update_fields=["client_secret_enc"])
             n += 1
-        try:
+        if apps.is_installed("taiga_contrib_mfa"):
             from taiga_contrib_mfa.models import TotpDevice
             for dev in TotpDevice.objects.all():
                 dev.secret_enc = crypto.rotate(dev.secret_enc)
                 dev.save(update_fields=["secret_enc"])
                 n += 1
-        except ImportError:
-            pass
         self.stdout.write(self.style.SUCCESS(f"{n} secrets re-encrypted"))

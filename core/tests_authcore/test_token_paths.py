@@ -12,7 +12,8 @@ def test_no_unknown_token_issue_sites_in_taiga():
 
 
 def test_system_checks_pass():
-    errors = [e for e in checks.run_checks(tags=[checks.Tags.security]) if e.id.startswith("authcore")]
+    errors = [e for e in checks.run_checks(tags=[checks.Tags.security])
+              if e.id.startswith("authcore") and e.level >= checks.ERROR]
     assert errors == []
 
 

@@ -14,6 +14,9 @@ class MfaConfig(AppConfig):
         from .login import local_mfa_login
         from .adminlogin import MfaAdminAuthenticationForm
 
+        from taiga_contrib_authcore.registry import register_resolver
         register_auth_plugin("local_mfa", local_mfa_login)
+        # fallback for everything that is not an IdP (also unknown addresses: no enumeration)
+        register_resolver("password", lambda email, **kw: {"method": "password"}, order=1000)
         admin.site.login_form = MfaAdminAuthenticationForm
         admin.site.login_template = "taiga_contrib_mfa/admin_login.html"

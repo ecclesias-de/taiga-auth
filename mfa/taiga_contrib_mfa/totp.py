@@ -8,7 +8,6 @@ from django.utils import timezone
 
 from .models import RecoveryCode, TotpDevice
 
-ISSUER = "Taiga"
 STEP = 30
 VALID_WINDOW = 1  # ±1 time step
 
@@ -17,8 +16,20 @@ def new_secret():
     return pyotp.random_base32(length=32)
 
 
+def issuer():
+    """Issuer in the QR code: authenticator apps show it, so it names the instance.
+    A colon would split issuer and account in the label (Key URI format) -> replaced."""
+    from django.conf import settings
+    from taiga_contrib_authcore import conf
+    name = conf.get("TOTP_ISSUER")
+    if not name:
+        domain = (getattr(settings, "SITES", {}).get("front") or {}).get("domain") or ""
+        name = f"Taiga ({domain})" if domain else "Taiga"
+    return name.replace(":", " ").strip()
+
+
 def provisioning_uri(user, secret):
-    return pyotp.TOTP(secret).provisioning_uri(name=user.email or user.username, issuer_name=ISSUER)
+    return pyotp.TOTP(secret).provisioning_uri(name=user.email or user.username, issuer_name=issuer())
 
 
 def _normalize(code):

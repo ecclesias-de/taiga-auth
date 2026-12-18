@@ -8,6 +8,7 @@ Environment variables:
     TAIGA_AUTH_PLUGINS            comma list, default "mfa,oidcmulti,agenttokens"
     TAIGA_AUTH_ENC_KEY            Fernet key(s), comma-separated, first = current
     TAIGA_AUTH_BREAKGLASS_NETWORKS, TAIGA_AUTH_ADMIN_NETWORKS, TAIGA_AUTH_TRUSTED_PROXIES
+    TAIGA_AUTH_TOTP_ISSUER        issuer in the TOTP QR code, default "Taiga (<front domain>)"
     TAIGA_AUTH_ACCESS_MINUTES     default 15
     TAIGA_AUTH_REFRESH_HOURS      default 12
     TAIGA_AUTH_LAB                lab only (http issuers)
@@ -68,6 +69,7 @@ def apply(g):
         "ADMIN_NETWORKS": _env_list("TAIGA_AUTH_ADMIN_NETWORKS") or None,
         "TRUSTED_PROXIES": _env_list("TAIGA_AUTH_TRUSTED_PROXIES"),
         "AGENT_TOKEN_MAX_DAYS": int(os.getenv("TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS", "90")),
+        "TOTP_ISSUER": os.getenv("TAIGA_AUTH_TOTP_ISSUER") or None,
         "LAB": lab,
         **g.get("TAIGA_AUTH", {}),
     }

@@ -18,6 +18,9 @@ DEFAULTS = {
     "OIDC_STATE_SECONDS": 600,
     "AGENT_TOKEN_MAX_DAYS": 90,
     "PASSWORD_MIN_LENGTH": 12,
+    # issuer in the TOTP QR code (shown in authenticator apps). None = "Taiga (<front domain>)",
+    # so that several Taiga instances can be told apart
+    "TOTP_ISSUER": None,
     "AUDIT_STDOUT": True,
     "LAB": False,                    # lab only: allows http issuers
 }

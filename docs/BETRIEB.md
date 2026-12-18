@@ -26,6 +26,7 @@ Published images: `ghcr.io/ecclesias-de/taiga-auth-back` and `ghcr.io/ecclesias-
 | `TAIGA_AUTH_ADMIN_NETWORKS` | (empty = breakglass networks) | `/admin/` is only reachable from here (404 otherwise) |
 | `TAIGA_AUTH_ACCESS_MINUTES` / `TAIGA_AUTH_REFRESH_HOURS` | `15` / `12` | JWT lifetimes (open question concept §10.3) |
 | `TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS` | `90` | |
+| `TAIGA_AUTH_TOTP_ISSUER` | (empty) | name in authenticator apps; default `Taiga (<TAIGA_SITES_DOMAIN>)`, so several instances can be told apart |
 | `TAIGA_AUTH_LAB`, `AUTHLIB_INSECURE_TRANSPORT` | **do not set** | lab only (http issuers) |
 | IdP client secrets | **Secret**, e.g. `TINE_A_RP_SECRET` | read only by `authcore_seed` (`client_secret_env`), stored encrypted in the DB |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | `True` (default) | the lab sets `False` (http) |

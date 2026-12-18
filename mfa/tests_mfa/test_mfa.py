@@ -235,3 +235,17 @@ def test_failures_decay_after_window():
     MfaThrottle.objects.filter(key=keys[0]).update(updated_at=timezone.now() - timedelta(minutes=16))
     assert throttle.fail(keys) is False
     assert MfaThrottle.objects.get(key=keys[0]).failures == 1
+
+
+def test_totp_issuer_names_the_instance(settings):
+    """Authenticator apps show the issuer: it must tell Taiga instances apart."""
+    from urllib.parse import parse_qs, unquote, urlparse
+    user = f.UserFactory.build(email="a@example.test", username="a")
+    settings.SITES = {**settings.SITES, "front": {**settings.SITES["front"], "domain": "taiga.example.org"}}
+    uri = urlparse(totp.provisioning_uri(user, pyotp.random_base32()))
+    assert parse_qs(uri.query)["issuer"] == ["Taiga (taiga.example.org)"]
+    assert unquote(uri.path) == "/Taiga (taiga.example.org):a@example.test"
+    settings.SITES["front"]["domain"] = "localhost:9000"  # a colon would break the label
+    assert totp.issuer() == "Taiga (localhost 9000)"
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "TOTP_ISSUER": "Taiga Test"}
+    assert totp.issuer() == "Taiga Test"

@@ -114,3 +114,22 @@ def check_login_methods(app_configs=None, **kwargs):
             "No login method plugin is installed: nobody can sign in.",
             hint="Add mfa and/or oidcmulti to TAIGA_AUTH_PLUGINS.", id="authcore.W010")]
     return []
+
+
+@checks.register(checks.Tags.security)
+def check_users_without_policy(app_configs=None, **kwargs):
+    """authcore.W011: active users without a login policy cannot sign in (reason no_policy).
+    Typical after the first deployment, before `manage.py authcore_rollout`."""
+    from django.contrib.auth import get_user_model
+    from .models import UserAuthPolicy
+    try:
+        n = (get_user_model().objects.filter(is_active=True, is_system=False)
+             .exclude(pk__in=UserAuthPolicy.objects.values("user_id")).count())
+    except Exception:  # no database / not migrated yet (e.g. check in CI): never break `check`
+        return []
+    if n:
+        return [checks.Warning(
+            f"{n} active user(s) without a login policy: they cannot sign in.",
+            hint="Run `manage.py authcore_rollout --dry-run`, then `manage.py authcore_rollout` "
+                 "(docs/BETRIEB.md §4).", id="authcore.W011")]
+    return []

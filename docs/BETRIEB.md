@@ -64,7 +64,7 @@ Readiness: the image runs `migrate` in the entrypoint. In addition, the deploy j
 0. Back up the DB. Announce a maintenance window (everyone is logged out).
 1. Deploy the new images (back, async, front). The plugin migrations run automatically.
 2. Create IdPs: `manage.py authcore_seed idps.json`.
-3. Assign policies:
+3. Assign policies. **Required:** users without a policy cannot sign in (audit `login_denied`, reason `no_policy`; the login mask only says "Sign-in failed"). `manage.py check --tag security` warns with `authcore.W011` as long as active users have no policy (the chart's migrate job prints it).
    ```sh
    manage.py authcore_rollout --breakglass admin1 admin2        # everyone without a policy -> local_mfa
    manage.py authcore_assign_idp --domain metaways.de --idp tine-a          # dry-run

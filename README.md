@@ -24,4 +24,15 @@ make lab-down    # everything including volumes
 ```
 
 Docs: `docs/BEFUNDE.md` (verification of the concept), `docs/BETRIEB.md` (Kubernetes, rollout, rollback), `docs/UPSTREAM.md`, `docs/OFFENE_FRAGEN.md`.
-License: MPL-2.0 (proposal, concept §10.1 – not decided yet).
+## Images
+
+CI (`.github/workflows/ci.yml`) builds both images, runs the unit tests (including the plugin matrix) and the Django system checks, and publishes on `main` and on version tags:
+
+| Image | Tags |
+|---|---|
+| `ghcr.io/ecclesias-de/taiga-auth-back` (taiga-back + taiga-async) | `main`, `sha-<commit>`, `X.Y.Z` (tag `vX.Y.Z`) |
+| `ghcr.io/ecclesias-de/taiga-auth-front` | same |
+
+Upstream versions: `deploy/versions.env`. The E2E suite runs locally (`make lab-test`).
+
+License: MPL-2.0 (`LICENSE`), like Taiga.

@@ -1,18 +1,18 @@
 # Operations: taiga-auth in Kubernetes
 
-Status: 16.12.2026 · applies to taiga-back `ac6755f` (main 02.12.2026) and `taigaio/taiga-front:latest` (05/2026)
+Status: 18.12.2026 · applies to taiga-back `ac6755f` (6.10.2-47, main 02.12.2026) and `taigaio/taiga-front:6.10.3`, see `deploy/versions.env`
 
 ## 1. Components
 
 | Image | Build | Contents |
 |---|---|---|
-| `taiga-back` (+ `taiga-async`, same image) | `deploy/build-images.sh <commit>` → `deploy/taiga-back/Dockerfile` (target `runtime`) | base: `taigaio/taiga-back` **built from a pinned commit** (the published `latest` image is from 07/2026 and lacks the invitation-token fix from 10/2026). Plus the packages `taiga-contrib-authcore`, `-mfa`, `-oidcmulti`, `-agenttokens` (pip, deps: `pyotp==2.9.0`, `authlib==1.9.11` → `joserfc`). `config.append.py` is appended to `settings/config.py`. |
+| `taiga-back` (+ `taiga-async`, same image) | `deploy/build-images.sh` (commit from `deploy/versions.env`) → `deploy/taiga-back/Dockerfile` (target `runtime`) | base: `taigaio/taiga-back` **built from a pinned commit** (the published `latest` image is from 07/2026 and lacks the invitation-token fix from 10/2026). Plus the packages `taiga-contrib-authcore`, `-mfa`, `-oidcmulti`, `-agenttokens` (pip, deps: `pyotp==2.9.0`, `authlib==1.9.11` → `joserfc`). `config.append.py` is appended to `settings/config.py`. |
 | `taiga-front` | `deploy/taiga-front/build.sh` | `taigaio/taiga-front` + `/plugins/taiga-auth{,-mfa,-oidc,-tokens}/` (one pack manifest per plugin; `taiga-auth` = login mask + registry, always on; `-mfa` with vendored `qrcode-generator` 2.0.4; no CDN). In `conf.json.template`: `defaultLoginEnabled=false`, `loginFormType=local_mfa`, `publicRegisterEnabled=false`. `contribPlugins` is set **at container start** from `TAIGA_AUTH_PLUGINS`/`TAIGA_AUTH_ENABLED` (`/docker-entrypoint.d/29_taiga_auth.sh`). |
 | Test image | target `test` | for CI only (`make lab-unit`) |
 
 **Plugin model.** `authcore` (back) and `taiga-auth` (front) are always active. They own the login entry points (`POST /api/v1/auth-ext/core/discover`, `GET …/core/invitation/<token>`, `GET …/core/methods`) and the login mask. The method plugins hook in: in the backend via `taiga_contrib_authcore.registry.register_resolver()` (`oidcmulti` → `idp`, `mfa` → `password` as fallback), in the frontend via `window.taigaAuthPlugins.push(R => R.method(...))`. Any subset of `mfa`, `oidcmulti`, `agenttokens` works. `make lab-unit` runs the authcore tests for every subset, `make lab-test-matrix` the E2E tests.
 
-Push the images to the internal registry with the commit hash as the tag (e.g. `taiga-back:ac6755f-auth0.1.0`).
+Published images: `ghcr.io/ecclesias-de/taiga-auth-back` and `ghcr.io/ecclesias-de/taiga-auth-front` (GitHub Actions, tags `main`, `sha-<commit>`, `X.Y.Z`; see README). In deployments, pin `sha-…` or `X.Y.Z`, not `main`.
 
 ## 2. Configuration (environment of taiga-back **and** taiga-async)
 

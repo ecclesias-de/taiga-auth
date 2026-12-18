@@ -1,0 +1,88 @@
+# Build and test the plugin images; publish them to ghcr.io on main and on version tags.
+#
+#   pull request  -> build + unit tests (all plugins, then authcore with every plugin subset)
+#   push to main  -> also push ghcr.io/<owner>/taiga-auth-{back,front}:main and :sha-<short>
+#   tag vX.Y.Z    -> also push :X.Y.Z
+#
+# The E2E suite (two Tine instances, mock IdP, Playwright) runs locally: make lab-up lab-seed lab-test
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images (taiga-back base from the pinned commit, plugins, test image, front)
+        run: ./deploy/build-images.sh
+
+      - name: Test database
+        run: |
+          docker network create taiga-auth-ci
+          docker run -d --name taiga-auth-ci-db --network taiga-auth-ci --network-alias taiga-db \
+            -e POSTGRES_USER=taiga -e POSTGRES_PASSWORD=taiga -e POSTGRES_DB=taiga postgres:12.3
+          for i in $(seq 1 30); do
+            docker exec taiga-auth-ci-db pg_isready -U taiga -d taiga && exit 0
+            sleep 2
+          done
+          exit 1
+
+      - name: Unit tests (+ plugin matrix)
+        env:
+          UNIT_DB_CONTAINER: taiga-auth-ci-db
+          UNIT_NETWORK: taiga-auth-ci
+        run: ./deploy/lab/bootstrap/unit.sh
+
+      - name: Django system checks (token paths, settings)
+        run: |
+          docker run --rm --network taiga-auth-ci \
+            -e TAIGA_SECRET_KEY=ci -e POSTGRES_HOST=taiga-db -e POSTGRES_DB=taiga \
+            -e POSTGRES_USER=taiga -e POSTGRES_PASSWORD=taiga \
+            -e TAIGA_AUTH_ENC_KEY=bGFiLWR1bW15LWtleS1ub3QtZm9yLXByb2R1Y3Rpb24= \
+            --entrypoint python taiga-auth-lab/taiga-back:dev manage.py check --tag security --fail-level ERROR
+
+      - name: Publish to ghcr.io
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          . deploy/versions.env
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          tags="sha-${GITHUB_SHA::7}"
+          case "$GITHUB_REF" in
+            refs/heads/main) tags="$tags main" ;;
+            refs/tags/v*)    tags="$tags ${GITHUB_REF#refs/tags/v}" ;;
+          esac
+          for img in back front; do
+            repo="ghcr.io/$owner/taiga-auth-$img"
+            for t in $tags; do
+              docker tag "taiga-auth-lab/taiga-$img:dev" "$repo:$t"
+              docker push -q "$repo:$t"
+            done
+          done
+          {
+            echo "### Images"
+            for img in back front; do for t in $tags; do echo "- \`ghcr.io/$owner/taiga-auth-$img:$t\`"; done; done
+            echo
+            echo "taiga-back base: \`$TAIGA_BACK_REF\` · taiga-front base: \`$TAIGA_FRONT_BASE\`"
+          } >> "$GITHUB_STEP_SUMMARY"

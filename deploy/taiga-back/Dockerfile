@@ -2,6 +2,8 @@
 # BASE: image built from taigaio/taiga-back at a pinned commit (see deploy/build-images.sh)
 ARG BASE=taiga-auth-lab/taiga-back-base:ac6755f
 FROM ${BASE} AS runtime
+LABEL org.opencontainers.image.source="https://github.com/ecclesias-de/taiga-auth" \
+      org.opencontainers.image.licenses="MPL-2.0"
 COPY core /opt/taiga-auth/core
 COPY oidc /opt/taiga-auth/oidc
 COPY mfa /opt/taiga-auth/mfa

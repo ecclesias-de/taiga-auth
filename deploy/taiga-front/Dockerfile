@@ -1,8 +1,11 @@
 # taiga-front with the taiga-auth front plugins. Standard login off, taiga-auth as the only login.
 # Which plugins are active is decided at container start (taiga-auth-entrypoint.sh,
 # env TAIGA_AUTH_PLUGINS / TAIGA_AUTH_ENABLED), like in the backend.
-ARG BASE=taigaio/taiga-front:latest
+# BASE: see deploy/versions.env (TAIGA_FRONT_BASE)
+ARG BASE=taigaio/taiga-front:6.10.3
 FROM ${BASE}
+LABEL org.opencontainers.image.source="https://github.com/ecclesias-de/taiga-auth" \
+      org.opencontainers.image.licenses="MPL-2.0"
 COPY front/dist/ /usr/share/nginx/html/plugins/
 COPY deploy/taiga-front/taiga-auth-entrypoint.sh /docker-entrypoint.d/29_taiga_auth.sh
 RUN set -eux; T=/usr/share/nginx/html/conf.json.template; \

@@ -249,3 +249,11 @@ def test_totp_issuer_names_the_instance(settings):
     assert totp.issuer() == "Taiga (localhost 9000)"
     settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "TOTP_ISSUER": "Taiga Test"}
     assert totp.issuer() == "Taiga Test"
+
+
+def test_error_message_in_german(client):
+    """taiga-front sends the user's language as Accept-Language."""
+    r = post(client, "/api/v1/auth", {"type": "local_mfa", "username": "nobody@example.test", "password": "x"},
+             HTTP_ACCEPT_LANGUAGE="de")
+    assert r.status_code == 400
+    assert "Ungültige Anmeldedaten." in json.dumps(r.json(), ensure_ascii=False)

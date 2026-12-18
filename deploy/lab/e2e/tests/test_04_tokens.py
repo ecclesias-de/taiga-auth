@@ -29,6 +29,7 @@ def test_setup_alice_twin(page, admin_site, admin_api, lab_project):
     # create a read token in the UI (fresh IdP login just happened)
     page.goto(f"{TAIGA}/user-settings/contrib/taiga-auth-tokens")
     page.fill(".taiga-auth-tokens input[name=name]", "e2e read")
+    page.select_option(".taiga-auth-tokens select[name=user_id]", index=1)  # the twin (default: yourself)
     page.select_option(".taiga-auth-tokens select[name=scope]", "read")
     page.click(".taiga-auth-tokens button[type=submit]")
     plain = page.locator(".taiga-auth-token-plain").inner_text(timeout=20000).strip()

@@ -31,6 +31,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Translations (front: every UI text has German; back: .po complete, .mo up to date)
+        run: |
+          node front/check-i18n.js
+          python3 deploy/tools/i18n.py check
+
       - name: Build images (taiga-back base from the pinned commit, plugins, test image, front)
         run: ./deploy/build-images.sh
 

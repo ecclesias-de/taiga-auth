@@ -1,0 +1,33 @@
+# taiga-auth backend messages (deploy/tools/i18n.py extract)
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: de\n"
+
+msgid "Invalid credentials."
+msgstr "Ungültige Anmeldedaten."
+
+msgid "invitation_token is only allowed together with mfa_ticket"
+msgstr "invitation_token ist nur zusammen mit mfa_ticket erlaubt"
+
+msgid "Login expired, please sign in again."
+msgstr "Die Anmeldung ist abgelaufen, bitte melden Sie sich erneut an."
+
+msgid "Invalid code."
+msgstr "Ungültiger Code."
+
+msgid "Too many failed attempts. "
+msgstr "Zu viele Fehlversuche. "
+
+msgid "All fields are required."
+msgstr "Alle Felder sind erforderlich."
+
+msgid "Only available for local accounts."
+msgstr "Nur für lokale Konten verfügbar."
+
+msgid "Password must be at least %d characters long."
+msgstr "Das Passwort muss mindestens %d Zeichen lang sein."
+
+msgid "Please accept this invitation with your company login."
+msgstr "Bitte nehmen Sie diese Einladung mit Ihrer Firmenanmeldung an."
+
+msgid "Invitation is invalid or expired."
+msgstr "Die Einladung ist ungültig oder abgelaufen."

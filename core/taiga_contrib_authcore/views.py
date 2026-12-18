@@ -4,6 +4,7 @@ The login entry points live here (not in a method plugin), so every combination 
 works. The answers come from the resolvers of the installed plugins (registry.py).
 """
 from django.contrib.auth import get_user_model
+from django.utils.translation import gettext as _
 from django.utils import timezone
 
 from taiga.base import exceptions as exc
@@ -19,7 +20,7 @@ class Discover(APIView):
     def post(self, request, *args, **kwargs):
         email = request.DATA.get("email")
         if not isinstance(email, str) or "@" not in email:
-            raise exc.WrongArguments("email required")
+            raise exc.WrongArguments(_("email required"))
         email = email.strip().lower()
         user = get_user_model().objects.filter(email__iexact=email).select_related("auth_policy__idp").first()
         policy = getattr(user, "auth_policy", None) if user else None

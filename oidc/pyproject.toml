@@ -12,3 +12,6 @@ dependencies = ["authlib==1.9.11", "taiga-contrib-authcore"]  # authlib brings j
 
 [tool.setuptools.packages.find]
 include = ["taiga_contrib_oidcmulti*"]
+
+[tool.setuptools.package-data]
+"*" = ["locale/*/LC_MESSAGES/*.mo", "locale/*/LC_MESSAGES/*.po"]

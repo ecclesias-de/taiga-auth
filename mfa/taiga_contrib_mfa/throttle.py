@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 from django.utils import timezone
 
 from taiga.base import exceptions as exc
@@ -33,7 +34,7 @@ def assert_not_locked(keys_):
             .order_by("-locked_until").first())
     if lock:
         raise exc.Throttled(wait=(lock.locked_until - now).total_seconds(),
-                            detail="Too many failed attempts. ")
+                            detail=_("Too many failed attempts. "))
 
 
 @transaction.atomic

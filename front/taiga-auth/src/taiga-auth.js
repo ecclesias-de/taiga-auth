@@ -26,7 +26,12 @@
  *       reset(ctx) {},                      // user clicked "change" (back to the email step)
  *     });
  *     R.provide("reauth", fn);              // capabilities for other plugins
+ *     R.translations("de", {"Password": "Passwort"});  // UI texts; the English text is the key
  *   });
+ *
+ * Translations: the language is Taiga's current one ($translate: user profile, before the login
+ * the default language). Templates use {{ taT('English text', {param: value}) }}, JS R.t(...).
+ * Missing languages/texts fall back to English.
  */
 (function () {
   "use strict";
@@ -38,7 +43,7 @@
 
   function errMsg(resp, fallback) {
     const d = (resp && resp.data) || {};
-    return d._error_message || d.detail || fallback || "Something went wrong.";
+    return d._error_message || d.detail || fallback || R.t("Something went wrong.");
   }
 
   function finishLogin($auth, $model, $rootScope, data) {
@@ -63,6 +68,19 @@
     provide(name, value) { this._caps[name] = value; },
     capability(name) { return this._caps[name] || null; },
     apiBase, errMsg, finishLogin,
+
+    // --- translations
+    _tr: {},
+    _lang: () => "en",
+    translations(lang, table) { this._tr[lang] = Object.assign(this._tr[lang] || {}, table); },
+    lang() { return String(this._lang() || "en").toLowerCase(); },
+    t(text, params) {
+      const lang = this.lang();
+      const table = this._tr[lang] || this._tr[lang.split("-")[0]] || {};
+      let out = table[text] || text;
+      if (params) out = out.replace(/\{(\w+)\}/g, (m, k) => (params[k] != null ? params[k] : m));
+      return out;
+    },
   };
 
   const queued = window.taigaAuthPlugins || [];
@@ -74,6 +92,18 @@
   const NO_METHOD_INVITATION = "This invitation cannot be accepted with the sign-in methods available here. " +
     "Please contact the Taiga administration.";
 
+  R.translations("de", {
+    "Sign in": "Anmelden",
+    "Email address": "E-Mail-Adresse",
+    "Continue": "Weiter",
+    "change": "ändern",
+    "Please enter your email address.": "Bitte geben Sie Ihre E-Mail-Adresse ein.",
+    "Something went wrong.": "Etwas ist schiefgelaufen.",
+    [NO_METHOD]: "Für diese Adresse gibt es keine Anmeldemethode. Bitte wenden Sie sich an die Taiga-Administration.",
+    [NO_METHOD_INVITATION]: "Diese Einladung kann mit den hier verfügbaren Anmeldemethoden nicht angenommen werden. " +
+      "Bitte wenden Sie sich an die Taiga-Administration.",
+  });
+
   // ------------------------------------------------------------------ login mask
   const SHELL_START = `
 <div class="taiga-auth" ng-cloak>
@@ -81,9 +111,9 @@
   <div class="taiga-auth-step" ng-if="vm.step == 'loading'"><p>…</p></div>
 
   <form class="taiga-auth-step" ng-if="vm.step == 'email'" ng-submit="vm.discover()" novalidate>
-    <p class="taiga-auth-title">Sign in</p>
-    <input type="email" name="email" ng-model="vm.email" placeholder="Email address" autocomplete="username" required autofocus>
-    <button type="submit" class="btn-big taiga-auth-primary" ng-disabled="vm.busy">Continue</button>
+    <p class="taiga-auth-title">{{ taT('Sign in') }}</p>
+    <input type="email" name="email" ng-model="vm.email" placeholder="{{ taT('Email address') }}" autocomplete="username" required autofocus>
+    <button type="submit" class="btn-big taiga-auth-primary" ng-disabled="vm.busy">{{ taT('Continue') }}</button>
   </form>
 `;
   const SHELL_END = `</div>`;
@@ -110,6 +140,13 @@
       $el[0].addEventListener("submit", (e) => e.stopPropagation());
 
       const api = apiBase($config);
+      // $http sends the default language of conf.json: send the current one (backend messages)
+      const withLang = (cfg) => Object.assign({}, cfg,
+        { headers: Object.assign({ "Accept-Language": R.lang() }, (cfg && cfg.headers) || {}) });
+      const http = {
+        get: (url, cfg) => $http.get(url, withLang(cfg)),
+        post: (url, data, cfg) => $http.post(url, data, withLang(cfg)),
+      };
       const vm = ($scope.vm = { step: "loading", busy: false, email: "" });
       const invitationToken = $routeParams.token && $location.path().indexOf("/invitation/") === 0
         ? $routeParams.token : null;
@@ -140,10 +177,11 @@
 
       const ctx = {
         vm, scope: $scope, api, invitationToken,
-        svc: { $http, $auth, $model, $rootScope, $location, $window, $sce, $confirm, $config },
+        t: (text, params) => R.t(text, params),
+        svc: { $http: http, $auth, $model, $rootScope, $location, $window, $sce, $confirm, $config },
         notify,
         errMsg,
-        fail: (fallback) => (resp) => { vm.busy = false; notify(errMsg(resp, fallback)); },
+        fail: (fallback) => (resp) => { vm.busy = false; notify(errMsg(resp, fallback && R.t(fallback))); },
         nextUrl,
         done,
         finishLogin: (data) => finishLogin($auth, $model, $rootScope, data),
@@ -154,7 +192,7 @@
         vm.busy = false;
         if (m && m.start) { m.start(ctx, info); return; }
         vm.step = "email";
-        vm.error = fromInvitation ? NO_METHOD_INVITATION : NO_METHOD;
+        vm.error = R.t(fromInvitation ? NO_METHOD_INVITATION : NO_METHOD);
       }
 
       vm.reset = () => {
@@ -164,9 +202,9 @@
 
       vm.discover = () => {
         vm.error = null;
-        if (!vm.email || vm.email.indexOf("@") < 1) { notify("Please enter your email address."); return; }
+        if (!vm.email || vm.email.indexOf("@") < 1) { notify(R.t("Please enter your email address.")); return; }
         vm.busy = true;
-        $http.post(api + "auth-ext/core/discover", { email: vm.email })
+        http.post(api + "auth-ext/core/discover", { email: vm.email })
           .then((r) => dispatch(r.data, false), ctx.fail());
       };
 
@@ -178,7 +216,7 @@
         if (m.handleReturn && m.handleReturn(ctx)) return;
       }
       if (invitationToken) {
-        $http.get(api + "auth-ext/core/invitation/" + encodeURIComponent(invitationToken))
+        http.get(api + "auth-ext/core/invitation/" + encodeURIComponent(invitationToken))
           .then((r) => dispatch(r.data, true), () => { vm.step = "email"; });
       } else {
         vm.step = "email";
@@ -188,6 +226,16 @@
   }
 
   const module = angular.module("taigaContrib.taigaAuth", []);
+  module.run(["$rootScope", "$translate", function ($rootScope, $translate) {
+    R._lang = () => $translate.use() || $translate.preferredLanguage();
+    $rootScope.taT = (text, params) => R.t(text, params);
+    // menu entries of the user settings ("Security", "Access tokens") in the current language
+    (window.taigaContribPlugins || []).forEach((p) => {
+      if (!p || !String(p.slug || "").startsWith("taiga-auth")) return;
+      const name = p.name;
+      Object.defineProperty(p, "name", { get: () => R.t(name), configurable: true, enumerable: true });
+    });
+  }]);
   module.directive("tgTaigaAuthLogin", ["$http", "$tgConfig", "$tgAuth", "$tgModel", "$rootScope", "$tgLocation",
     "$routeParams", "$tgNavUrls", "$tgConfirm", "$tgEvents", "$window", "$sce", "$compile", LoginDirective]);
 })();

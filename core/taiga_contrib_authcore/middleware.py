@@ -8,6 +8,8 @@ than we do).
 import json
 import re
 
+from django.utils import translation
+from django.utils.translation import gettext as _
 from django.conf import settings
 from django.http import JsonResponse
 
@@ -60,7 +62,9 @@ class AuthPolicyMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        resp = self.check(request)
+        # runs before Django's LocaleMiddleware: activate the request language for our messages
+        with translation.override(translation.get_language_from_request(request)):
+            resp = self.check(request)
         return resp if resp is not None else self.get_response(request)
 
     def check(self, request):
@@ -68,11 +72,11 @@ class AuthPolicyMiddleware:
         method = request.method
 
         if RE_APP_TOKENS.match(path):
-            return _json(404, "Not found.")
+            return _json(404, _("Not found."))
 
         if RE_ADMIN.match(path):
             if not in_networks(client_ip(request), conf.get("ADMIN_NETWORKS")):
-                return _json(404, "Not found.")
+                return _json(404, _("Not found."))
             return None
 
         if method != "POST":
@@ -82,7 +86,7 @@ class AuthPolicyMiddleware:
             return self._login(request)
         if RE_REGISTER.match(path):
             audit.record("register_blocked", request=request, success=False)
-            return _json(403, "Registration is handled by the auth plugins.", "register_disabled")
+            return _json(403, _("Registration is handled by the auth plugins."), "register_disabled")
         if RE_REFRESH.match(path):
             return self._refresh(request)
         if RE_PW_RECOVERY.match(path):
@@ -96,13 +100,13 @@ class AuthPolicyMiddleware:
         from taiga.auth.services import get_auth_plugins
         data = _json_body(request)
         if data is None:
-            return _json(400, "invalid login request")
+            return _json(400, _("invalid login request"))
         login_type = str(data.get("type", "")).lower()
         if login_type in get_auth_plugins():
             return None  # the plugin checks the policy itself (issue_tokens)
         audit.record("login_blocked", request=request, success=False, method=login_type[:40],
                      user_repr=str(data.get("username", ""))[:255])
-        return _json(403, "This login method is disabled.", "login_type_disabled")
+        return _json(403, _("This login method is disabled."), "login_type_disabled")
 
     # --- /api/v1/auth/refresh ----------------------------------------------------
     def _refresh(self, request):
@@ -114,7 +118,7 @@ class AuthPolicyMiddleware:
 
         data = _json_body(request)
         if data is None or not isinstance(data.get("refresh"), str):
-            return _json(400, "invalid refresh request")
+            return _json(400, _("invalid refresh request"))
         try:
             token = RefreshToken(data["refresh"])
         except TokenError:
@@ -128,7 +132,7 @@ class AuthPolicyMiddleware:
             except Exception:  # noqa: BLE001 – denylisting is best effort here
                 pass
             audit.record("refresh_denied", request=request, user=user, success=False, reason=reason)
-            return _json(401, "Token is invalid or expired", "token_not_valid")
+            return _json(401, _("Token is invalid or expired"), "token_not_valid")
         return None
 
     # --- password recovery ---------------------------------------------------------
@@ -153,7 +157,7 @@ class AuthPolicyMiddleware:
         if self._policy_mode(user) in RECOVERY_OK_MODES:
             return None
         audit.record("password_recovery_blocked", request=request, user=user, success=False)
-        return JsonResponse({"detail": (
+        return JsonResponse({"detail": _(
             "If an account exists for the given username or email, "
             "you'll receive an email with a link to set a new password.")}, status=200)
 
@@ -167,4 +171,4 @@ class AuthPolicyMiddleware:
         if user is None or self._policy_mode(user) in RECOVERY_OK_MODES:
             return None
         audit.record("password_recovery_blocked", request=request, user=user, success=False)
-        return _json(400, "Token is invalid")
+        return _json(400, _("Token is invalid"))

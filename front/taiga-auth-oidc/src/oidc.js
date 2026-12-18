@@ -24,11 +24,25 @@
 
   const STEPS = `
   <div class="taiga-auth-step" ng-if="vm.step == 'idp'">
-    <p class="taiga-auth-title">Accept invitation</p>
-    <p>Your organization uses <b>{{ vm.idp.label }}</b>.</p>
-    <button type="button" class="btn-big taiga-auth-primary" ng-click="vm.startIdp()" ng-disabled="vm.busy">Continue with {{ vm.idp.label }}</button>
+    <p class="taiga-auth-title">{{ taT('Accept invitation') }}</p>
+    <p>{{ taT('Your organization uses {idp}.', {idp: vm.idp.label}) }}</p>
+    <button type="button" class="btn-big taiga-auth-primary" ng-click="vm.startIdp()" ng-disabled="vm.busy">{{ taT('Continue with {idp}', {idp: vm.idp.label}) }}</button>
   </div>
 `;
+
+  const DE = {
+    "Accept invitation": "Einladung annehmen",
+    "Your organization uses {idp}.": "Ihre Organisation nutzt {idp}.",
+    "Continue with {idp}": "Weiter mit {idp}",
+    [OIDC_ERRORS.mfa_missing]: "Ihre Firmenanmeldung hat keine Mehr-Faktor-Authentifizierung bestätigt. Melden Sie sich bei Ihrem Identitätsanbieter mit MFA an.",
+    [OIDC_ERRORS.no_account]: "Mit dieser Anmeldung ist kein Taiga-Konto verknüpft. Bitten Sie um eine Einladung.",
+    [OIDC_ERRORS.account_conflict]: "Es gibt bereits ein Konto mit dieser E-Mail-Adresse. Bitte wenden Sie sich an die Taiga-Administration.",
+    [OIDC_ERRORS.email_unverified]: "Die E-Mail-Adresse Ihrer Firmenanmeldung ist nicht bestätigt oder passt nicht zum Anbieter.",
+    [OIDC_ERRORS.invitation_invalid]: "Die Einladung ist ungültig oder abgelaufen.",
+    [OIDC_ERRORS.expired]: "Die Anmeldung hat zu lange gedauert oder wurde bereits verwendet. Bitte versuchen Sie es erneut.",
+    [OIDC_ERRORS.denied]: "Anmeldung abgelehnt.",
+    [OIDC_ERRORS.idp_error]: "Der Identitätsanbieter hat einen Fehler gemeldet.",
+  };
 
   // OIDC codes already processed (the directive can be linked several times during the return)
   const handled = new Set();
@@ -39,6 +53,7 @@
   }
 
   (window.taigaAuthPlugins = window.taigaAuthPlugins || []).push(function (R) {
+    R.translations("de", DE);
     R.method("idp", {
       steps: STEPS,
 
@@ -72,14 +87,14 @@
         if (params.has("oidc_error")) {
           // leave the hash alone (a hash-only change reloads the page, the message would be lost)
           vm.step = "email";
-          vm.error = OIDC_ERRORS[params.get("oidc_error")] || OIDC_ERRORS.denied;
+          vm.error = ctx.t(OIDC_ERRORS[params.get("oidc_error")] || OIDC_ERRORS.denied);
           ctx.notify(vm.error);
           return true;
         }
         vm.step = "loading";
         ctx.svc.$auth.login({ code: params.get("oidc_code") }, "oidc").then(ctx.done, (resp) => {
           vm.step = "email";
-          vm.error = ctx.errMsg(resp, OIDC_ERRORS.expired);
+          vm.error = ctx.errMsg(resp, ctx.t(OIDC_ERRORS.expired));
           ctx.notify(vm.error);
         });
         return true;

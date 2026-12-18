@@ -12,3 +12,6 @@ dependencies = ["taiga-contrib-authcore"]
 
 [tool.setuptools.packages.find]
 include = ["taiga_contrib_agenttokens*"]
+
+[tool.setuptools.package-data]
+"*" = ["locale/*/LC_MESSAGES/*.mo", "locale/*/LC_MESSAGES/*.po"]

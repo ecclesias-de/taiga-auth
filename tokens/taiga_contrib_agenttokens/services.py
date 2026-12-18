@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.utils.translation import gettext as _
 from django.utils import timezone
 
 from taiga_contrib_authcore import audit, conf
@@ -47,10 +48,10 @@ def create_token(*, creator, target, name, scopes, expires_in_days, allowed_path
     max_days = int(conf.get("AGENT_TOKEN_MAX_DAYS"))
     days = int(expires_in_days)
     if days < 1 or days > max_days:
-        raise ValueError(f"expires_in_days must be between 1 and {max_days}")
+        raise ValueError(_("Validity must be between 1 and %(max)d days.") % {"max": max_days})
     scopes = sorted(set(scopes or []))
     if not scopes or any(s not in AccessToken.SCOPES for s in scopes):
-        raise ValueError("scopes: read and/or write")
+        raise ValueError(_("Permission must be read and/or write."))
     if "write" in scopes and "read" not in scopes:
         scopes = ["read", "write"]
     tok, plain = AccessToken.generate(

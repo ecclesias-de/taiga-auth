@@ -1,0 +1,39 @@
+# taiga-auth backend messages (deploy/tools/i18n.py extract)
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: de\n"
+
+msgid "Token is no longer valid"
+msgstr "Token ist nicht mehr gültig"
+
+msgid "Token contained no recognizable user identification"
+msgstr "Token enthält keine erkennbare Benutzerkennung"
+
+msgid "User not found"
+msgstr "Benutzer nicht gefunden"
+
+msgid "This login method is disabled."
+msgstr "Diese Anmeldemethode ist deaktiviert."
+
+msgid "Token is invalid"
+msgstr "Token ist ungültig"
+
+msgid "Not found."
+msgstr "Nicht gefunden."
+
+msgid "Registration is handled by the auth plugins."
+msgstr "Die Registrierung läuft über die Anmelde-Plugins."
+
+msgid "invalid login request"
+msgstr "ungültige Anmeldeanfrage"
+
+msgid "invalid refresh request"
+msgstr "ungültige Refresh-Anfrage"
+
+msgid "Token is invalid or expired"
+msgstr "Token ist ungültig oder abgelaufen"
+
+msgid "If an account exists for the given username or email, you'll receive an email with a link to set a new password."
+msgstr "Falls zu diesem Benutzernamen oder dieser E-Mail-Adresse ein Konto existiert, erhalten Sie eine E-Mail mit einem Link zum Setzen eines neuen Passworts."
+
+msgid "email required"
+msgstr "E-Mail-Adresse erforderlich"

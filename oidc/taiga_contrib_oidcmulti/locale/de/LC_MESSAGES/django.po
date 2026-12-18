@@ -1,0 +1,12 @@
+# taiga-auth backend messages (deploy/tools/i18n.py extract)
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: de\n"
+
+msgid "code required"
+msgstr "Code erforderlich"
+
+msgid "Login expired, please sign in again."
+msgstr "Die Anmeldung ist abgelaufen, bitte melden Sie sich erneut an."
+
+msgid "Login denied."
+msgstr "Anmeldung abgelehnt."

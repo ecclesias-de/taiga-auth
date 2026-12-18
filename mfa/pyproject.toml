@@ -14,4 +14,4 @@ dependencies = ["pyotp==2.9.0", "taiga-contrib-authcore"]
 include = ["taiga_contrib_mfa*"]
 
 [tool.setuptools.package-data]
-taiga_contrib_mfa = ["templates/**/*.html"]
+taiga_contrib_mfa = ["templates/**/*.html", "locale/*/LC_MESSAGES/*.mo", "locale/*/LC_MESSAGES/*.po"]

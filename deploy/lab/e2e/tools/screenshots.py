@@ -3,6 +3,7 @@
 Run via deploy/lab/bootstrap/screenshots.sh (creates the demo accounts first):
   jane@example.org  local account without TOTP (enrollment)
   dora@intern.test  Tine account with allow_local (small "Sign in with password" link)
+  alice             developer in the lab project, agent "assistant" (screenshots.sh resets her tokens)
 """
 import json
 import os
@@ -13,7 +14,7 @@ import requests
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, "/e2e/tests")
-from conftest import ADMIN_PW, ADMIN_TOTP, API, TAIGA, fresh_code, tine_login  # noqa: E402
+from conftest import ADMIN_PW, ADMIN_TOTP, API, TAIGA, fresh_code, local_login, tine_login  # noqa: E402
 
 OUT = "/e2e/results/screenshots"
 JANE_PW = os.environ.get("DEMO_PASSWORD", "Demo-Password-123!")
@@ -75,12 +76,41 @@ def main():
         logged_in(page)
         shot(page, "03-sso-signed-in")
 
-        # access tokens (fresh IdP login just happened)
+        # access tokens + agents (fresh IdP login just happened)
         page.goto(f"{TAIGA}/user-settings/contrib/taiga-auth-tokens")
+        page.wait_for_selector(".taiga-auth-agents")
+        if not page.locator(".taiga-auth-agent", has_text="alice-agent-assistant").count():
+            page.fill(".taiga-auth-agents input[name=agent_name]", "assistant")
+            page.click(".taiga-auth-agents button[type=submit]")
+            page.wait_for_selector(".taiga-auth-agent:has-text('alice-agent-assistant')")
         page.fill(".taiga-auth-tokens input[name=name]", "CI pipeline")
-        page.click(".taiga-auth-tokens button[type=submit]")
+        page.click(".taiga-auth-tokens form.taiga-auth-step button[type=submit]")
         page.wait_for_selector(".taiga-auth-token-plain")
+        page.click(".taiga-auth-newtoken a")
+        page.fill(".taiga-auth-tokens input[name=name]", "taiga-mcp (gateway)")
+        page.select_option(".taiga-auth-tokens select[name=act_as]", "both")
+        page.select_option(".taiga-auth-tokens select[name=scope]", "write")
+        page.fill(".taiga-auth-tokens input[name=expires_in_days]", "14")
+        page.click(".taiga-auth-tokens form.taiga-auth-step button[type=submit]")
+        plain = page.locator(".taiga-auth-token-plain").inner_text(timeout=20000).strip()
+        page.set_viewport_size({"width": 1280, "height": 1500})
         shot(page, "04-access-tokens")
+        page.set_viewport_size({"width": 1280, "height": 820})
+
+        # the agent writes a task and a comment; the history shows the agent account
+        lab = requests.get(f"{API}/projects/by_slug", params={"slug": "lab"},
+                           headers={"Authorization": f"Bearer {plain}"}).json()
+        us = requests.get(f"{API}/userstories", params={"project": lab["id"]},
+                          headers={"Authorization": f"Bearer {plain}"}).json()[0]
+        agent = {"Authorization": f"Bearer {plain}", "X-Taiga-Actor": "agent"}
+        task = requests.post(f"{API}/tasks", headers=agent, json={
+            "project": lab["id"], "user_story": us["id"], "subject": "Check the login error messages"}).json()
+        requests.patch(f"{API}/tasks/{task['id']}", headers=agent, json={
+            "version": task["version"], "comment": "Reviewed the messages, two are missing a German text."})
+        page.goto(f"{TAIGA}/project/lab/task/{task['ref']}")
+        page.wait_for_selector("text=Check the login error messages")
+        page.wait_for_timeout(1500)
+        shot(page, "14-agent-history")
         page.context.close()
 
         # --- local account: password -> TOTP setup -> recovery codes
@@ -147,6 +177,20 @@ def main():
         page.wait_for_selector("input[name=allow_local]")
         page.set_viewport_size({"width": 1280, "height": 820})
         shot(page, "13-admin-policy")
+        page.context.close()
+
+        # --- project admin: agents of the project (Taiga UI as the project admin)
+        page = new_page(browser)
+        auth = local_login("admin", ADMIN_PW, ADMIN_TOTP)
+        page.goto(f"{TAIGA}/login")
+        page.evaluate("""([a]) => {
+            localStorage.setItem('token', JSON.stringify(a.auth_token));
+            localStorage.setItem('refresh', JSON.stringify(a.refresh));
+            localStorage.setItem('userInfo', JSON.stringify(a));
+        }""", [auth])
+        page.goto(f"{TAIGA}/project/lab/admin/contrib/taiga-auth-agents")
+        page.wait_for_selector(".taiga-auth-project-agents table")
+        shot(page, "15-project-agents")
         page.context.close()
         browser.close()
 

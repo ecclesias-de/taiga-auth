@@ -2,6 +2,39 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: de\n"
 
+msgid "Unknown X-Taiga-Actor (human or agent)."
+msgstr "Unbekannter X-Taiga-Actor (human oder agent)."
+
+msgid "Agent requests are only accepted from the agent gateway."
+msgstr "Agenten-Anfragen werden nur vom Agenten-Gateway angenommen."
+
+msgid "Token requests are not accepted from this network."
+msgstr "Token-Anfragen werden aus diesem Netz nicht angenommen."
+
+msgid "Unknown mail setting."
+msgstr "Unbekannte Mail-Einstellung."
+
+msgid "Agent name: 1-30 lowercase letters, digits or hyphens."
+msgstr "Agentenname: 1–30 Kleinbuchstaben, Ziffern oder Bindestriche."
+
+msgid "Agents are not enabled on this Taiga instance."
+msgstr "Agenten sind in dieser Taiga-Instanz nicht eingeschaltet."
+
+msgid "Agent accounts cannot have agents."
+msgstr "Agentenkonten können keine Agenten haben."
+
+msgid "You already have an agent with this name."
+msgstr "Sie haben bereits einen Agenten mit diesem Namen."
+
+msgid "This email address is already used by another account."
+msgstr "Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet."
+
+msgid "At most %(max)d agents per person."
+msgstr "Höchstens %(max)d Agenten pro Person."
+
+msgid "Please enter a valid email address."
+msgstr "Bitte geben Sie eine gültige E-Mail-Adresse ein."
+
 msgid "Invalid token."
 msgstr "Ungültiges Token."
 
@@ -11,14 +44,35 @@ msgstr "Token abgelaufen oder widerrufen."
 msgid "Token scope 'read' does not allow this method."
 msgstr "Die Berechtigung „read“ erlaubt diese Methode nicht."
 
-msgid "Path not allowed for agent tokens."
-msgstr "Dieser Pfad ist für Zugriffstoken nicht erlaubt."
+msgid "Path not allowed for access tokens."
+msgstr "Pfad für Zugriffstoken nicht erlaubt."
+
+msgid "This token may not act as %(actor)s."
+msgstr "Dieses Token darf nicht als %(actor)s handeln."
+
+msgid "Agent not available."
+msgstr "Agent nicht verfügbar."
 
 msgid "Project not allowed for this token."
 msgstr "Dieses Projekt ist für dieses Token nicht erlaubt."
 
+msgid "Token has no Taiga scope."
+msgstr "Das Token hat keinen Taiga-Scope."
+
+msgid "No agent account for this agent."
+msgstr "Für diesen Agenten gibt es kein Agentenkonto."
+
+msgid "The token must be allowed to act as you or as an agent."
+msgstr "Das Token muss als Sie oder als Agent handeln dürfen."
+
+msgid "Tokens only for yourself or your own agents."
+msgstr "Token nur für Sie selbst oder Ihre eigenen Agenten."
+
 msgid "Permission must be read and/or write."
 msgstr "Die Berechtigung muss read und/oder write sein."
+
+msgid "The default must be one of the allowed identities."
+msgstr "Die Voreinstellung muss eine der erlaubten Identitäten sein."
 
 msgid "Validity must be between 1 and %(max)d days."
 msgstr "Die Gültigkeit muss zwischen 1 und %(max)d Tagen liegen."
@@ -35,8 +89,23 @@ msgstr "TOTP-Code fehlt oder ist ungültig."
 msgid "Name is required."
 msgstr "Name ist erforderlich."
 
+msgid "Unknown identity."
+msgstr "Unbekannte Identität."
+
+msgid "This agent has been removed."
+msgstr "Dieser Agent wurde entfernt."
+
+msgid "Only project admins can manage agents."
+msgstr "Nur Projekt-Admins können Agenten verwalten."
+
+msgid "Unknown role."
+msgstr "Unbekannte Rolle."
+
 msgid "Please sign in again with your company login (at most 10 minutes ago)."
 msgstr "Bitte melden Sie sich erneut mit Ihrer Firmenanmeldung an (höchstens 10 Minuten her)."
 
-msgid "Tokens only for yourself or your own twins."
-msgstr "Token nur für Sie selbst oder Ihre eigenen Agent-Konten."
+msgid "Please choose an agent."
+msgstr "Bitte wählen Sie einen Agenten."
+
+msgid "Another agent already uses this identifier."
+msgstr "Ein anderer Agent verwendet diese Kennung bereits."

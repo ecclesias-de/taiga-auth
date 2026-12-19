@@ -125,18 +125,6 @@ class AdminSite:
         assert r.status_code in (200, 302), r.status_code
         return len(ids)
 
-    def ensure_twin(self, owner_id, owner_username):
-        """Creates the twin via the Django admin (idempotent)."""
-        url = f"{TAIGA}/admin/taiga_contrib_agenttokens/agenttwin/"
-        if f"{owner_username}-agent" in self.s.get(url, params={"q": owner_username}).text:
-            return f"{owner_username}-agent"
-        r = self.s.get(url + "add/")
-        csrf = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text).group(1)
-        r = self.s.post(url + "add/", data={"csrfmiddlewaretoken": csrf, "owner": owner_id, "agent_type": ""},
-                        headers={"Referer": url + "add/"})
-        assert r.status_code in (200, 302) and "errorlist" not in r.text, r.text[:500]
-        return f"{owner_username}-agent"
-
     def events(self, event, user=""):
         r = self.s.get(f"{TAIGA}/admin/taiga_contrib_authcore/authevent/", params={"event": event, "q": user})
         return r.text.count(f">{event}<")

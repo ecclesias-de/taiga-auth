@@ -10,31 +10,43 @@ def _h(tok):
     return {"Authorization": f"Bearer {tok}"}
 
 
-def test_setup_alice_twin(page, admin_site, admin_api, lab_project):
+def test_setup_alice_twin(page, admin_api, lab_project):
     taiga_email_step(page, "alice@intern.test")
     page.wait_for_url("http://tine-a.test/**")
     tine_login(page, "alice")
     page.wait_for_function("() => !!window.localStorage.getItem('token')", timeout=30000)
     jwt = taiga_token(page)
     me = requests.get(f"{API}/users/me", headers=_h(jwt)).json()
-    twin = admin_site.ensure_twin(me["id"], me["username"])
-    role = next(r["id"] for r in lab_project["roles"] if r["slug"] == "agent")
-    local, _, domain = me["email"].partition("@")
-    twin_email = f"{local}+agent@{domain}"  # Taiga only accepts usernames of "contacts" -> email
+    # alice is a developer in the lab project (her agent joins automatically with the agent role)
+    role = next(r["id"] for r in lab_project["roles"] if r["slug"] == "back")
     r = admin_api.post(f"{API}/memberships", json={"project": lab_project["id"], "role": role,
-                                                    "username": twin_email})
+                                                    "username": me["email"]})
     assert r.status_code == 201 or "exists in the project" in r.text, r.text
-    S.update(jwt=jwt, me=me, twin=twin, storage=page.context.storage_state())
+    m = next(m for m in admin_api.get(f"{API}/memberships", params={"project": lab_project["id"]}).json()
+             if m["user"] == me["id"])
+    if m["role"] != role:  # weaker role from earlier runs: her agent would be suspended (subset rule)
+        assert admin_api.patch(f"{API}/memberships/{m['id']}", json={"role": role}).status_code == 200
+    S.update(jwt=jwt, me=me, storage=page.context.storage_state())
 
-    # create a read token in the UI (fresh IdP login just happened)
+    # agent "e2e" + read token acting as the agent, in the UI (fresh IdP login just happened)
     page.goto(f"{TAIGA}/user-settings/contrib/taiga-auth-tokens")
+    page.wait_for_selector(".taiga-auth-agents")
+    if not page.locator(".taiga-auth-agent", has_text="alice-agent-e2e").count():
+        page.fill(".taiga-auth-agents input[name=agent_name]", "e2e")
+        page.click(".taiga-auth-agents button[type=submit]")
+        page.wait_for_selector(".taiga-auth-agent:has-text('alice-agent-e2e')")
     page.fill(".taiga-auth-tokens input[name=name]", "e2e read")
-    page.select_option(".taiga-auth-tokens select[name=user_id]", index=1)  # the twin (default: yourself)
+    page.select_option(".taiga-auth-tokens select[name=act_as]", "agent")
+    page.select_option(".taiga-auth-tokens select[name=twin_id]", label=f"{me['full_name_display']} (Agent: e2e)")
     page.select_option(".taiga-auth-tokens select[name=scope]", "read")
-    page.click(".taiga-auth-tokens button[type=submit]")
+    page.click(".taiga-auth-tokens form.taiga-auth-step button[type=submit]")
     plain = page.locator(".taiga-auth-token-plain").inner_text(timeout=20000).strip()
     assert plain.startswith("tgat_")
-    S["read"] = plain
+    listing = requests.get(f"{API}/auth-ext/tokens/", headers=_h(jwt)).json()
+    agent = next(t for t in listing["twins"] if t["name"] == "e2e")
+    assert {"slug": "lab", "state": "member"}.items() <= next(
+        p for p in agent["projects"] if p["slug"] == "lab").items()
+    S.update(read=plain, twin=agent["username"], twin_id=agent["id"])
     page.screenshot(path="/e2e/results/tokens-page.png", full_page=True)
 
 
@@ -48,26 +60,39 @@ def test_12_read_token(lab_project):
     assert r.status_code == 403
     assert requests.get(f"{API}/users", headers=_h(tok)).status_code == 403
     assert requests.get(f"{API}/users/me", headers=_h(tok)).status_code == 403
+    assert requests.get(f"{API}/projects", headers={**_h(tok), "X-Taiga-Actor": "human"}).status_code == 403
 
 
 def test_13_write_token_history_shows_twin(lab_project):
-    targets = requests.get(f"{API}/auth-ext/tokens/", headers=_h(S["jwt"])).json()["targets"]
-    twin_id = next(t["id"] for t in targets if t["username"] == S["twin"])
     r = requests.post(f"{API}/auth-ext/tokens/", headers=_h(S["jwt"]), json={
-        "name": "e2e write", "user_id": twin_id, "scopes": ["write"], "expires_in_days": 1})
+        "name": "e2e write", "act_as": "both", "twin_id": S["twin_id"], "default_actor": "human",
+        "scopes": ["write"], "expires_in_days": 1})
     assert r.status_code == 201, r.text
     tok = r.json()["token"]
     S["write"] = tok
     us = requests.get(f"{API}/userstories", params={"project": lab_project["id"]}, headers=_h(tok)).json()[0]
-    r = requests.post(f"{API}/tasks", headers=_h(tok), json={"project": lab_project["id"], "user_story": us["id"],
-                                                             "subject": "created by agent (e2e)"})
+    agent = {**_h(tok), "X-Taiga-Actor": "agent", "X-Agent-Session": "e2e-session"}
+    r = requests.post(f"{API}/tasks", headers=agent, json={"project": lab_project["id"], "user_story": us["id"],
+                                                           "subject": "created by agent (e2e)"})
     assert r.status_code == 201, r.text
     task = r.json()
-    r = requests.patch(f"{API}/tasks/{task['id']}", headers=_h(tok), json={"subject": "changed by agent",
-                                                                          "version": task["version"]})
+    r = requests.patch(f"{API}/tasks/{task['id']}", headers=agent, json={"subject": "changed by agent",
+                                                                        "version": task["version"]})
     assert r.status_code == 200, r.text
     hist = requests.get(f"{API}/history/task/{task['id']}", headers=_h(tok)).json()
-    assert hist[0]["user"]["name"].endswith("(Agent)") and S["me"]["full_name_display"] in hist[0]["user"]["name"]
+    assert hist[0]["user"]["name"] == f"{S['me']['full_name_display']} (Agent: e2e)"
+    assert hist[0]["user"]["taiga_auth"]["session"] == "e2e-session"
+    # same token without header: acts as alice herself
+    r = requests.post(f"{API}/tasks", headers=_h(tok), json={"project": lab_project["id"], "user_story": us["id"],
+                                                             "subject": "created by alice (e2e)"})
+    assert r.status_code == 201 and r.json()["owner"] == S["me"]["id"]
+
+
+def test_agents_project_page(page, admin_api, lab_project):
+    body = admin_api.get(f"{API}/auth-ext/tokens/projects/{lab_project['id']}/agents").json()
+    assert body["agents"] and any(t["username"] == S["twin"] and t["state"] == "member" for t in body["twins"])
+    assert requests.get(f"{API}/auth-ext/tokens/projects/{lab_project['id']}/agents",
+                        headers=_h(S["jwt"])).status_code == 403  # alice is no project admin
 
 
 def test_14_revoked_token_401(page):

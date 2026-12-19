@@ -1,0 +1,427 @@
+"""Agent twins: automatic memberships, role subset rule, exclusions, actor header, networks,
+history marker, project admin page, exchanged IdP tokens (mode B)."""
+import json
+import time
+from unittest import mock
+
+import pytest
+from joserfc import jwt as jose_jwt
+from joserfc.jwk import KeySet, RSAKey
+
+from tests import factories as f
+from taiga_contrib_authcore.models import AuthEvent, ExternalIdentity, IdentityProvider
+from taiga_contrib_authcore.policy import set_policy
+from taiga_contrib_agenttokens import agents
+from taiga_contrib_agenttokens.models import AccessToken, AgentTwin, ProjectAgentSettings, TwinProjectState
+
+from .test_tokens import MEMBER_PERMS, TOKENS, H, jwt_for, make_token
+
+pytestmark = pytest.mark.django_db
+VIEWER_PERMS = ["view_project", "view_us", "view_tasks", "view_milestones", "view_epics", "view_issues",
+                "view_wiki_pages", "view_wiki_links"]
+
+
+@pytest.fixture
+def idp():
+    i = IdentityProvider(slug="tine-a", label="Tine A", issuer="https://idp.example", client_id="taiga",
+                         email_domains=["intern.test"])
+    i.client_secret = "x"
+    i.save()
+    return i
+
+
+@pytest.fixture
+def project():
+    p = f.ProjectFactory(slug="agents-x")
+    p._member_role = f.RoleFactory(project=p, name="Member", permissions=MEMBER_PERMS)
+    p._viewer_role = f.RoleFactory(project=p, name="Viewer", permissions=VIEWER_PERMS)
+    return p
+
+
+@pytest.fixture
+def alice(idp, project):
+    u = f.UserFactory(username="alice", email="alice@intern.test", full_name="Alice Intern")
+    set_policy(u, "idp", idp)
+    ExternalIdentity.objects.create(idp=idp, sub="sub-alice", user=u)
+    f.MembershipFactory(project=project, user=u, role=project._member_role, token=None)
+    return u
+
+
+@pytest.fixture
+def admin_user(project):
+    u = f.UserFactory(username="padmin")
+    set_policy(u, "local_mfa")
+    f.MembershipFactory(project=project, user=u, role=project._member_role, is_admin=True, token=None)
+    return u
+
+
+def member(project, user):
+    return project.memberships.filter(user=user).first()
+
+
+def state(project, rel):
+    s = TwinProjectState.objects.filter(project=project, twin=rel).first()
+    return s.state if s else None
+
+
+# --- creation and memberships ----------------------------------------------------------------
+
+def test_project_gets_agent_role_and_twin_joins(alice, project, client, idp):
+    r = client.json.post(TOKENS + "twins/", json.dumps({"name": "ci"}), **H(jwt_for(alice, idp)))
+    assert r.status_code == 201, r.content
+    body = r.json()
+    assert body["username"] == "alice-agent-ci" and body["full_name"] == "Alice Intern (Agent: ci)"
+    rel = AgentTwin.objects.get(pk=body["id"])
+    role = ProjectAgentSettings.objects.get(project=project).default_role
+    assert role.name == "Agent" and not role.computable and "delete_us" not in role.permissions
+    m = member(project, rel.twin)
+    assert m.role == role and not m.is_admin
+    assert body["projects"] == [{"id": project.id, "name": project.name, "slug": project.slug, "state": "member",
+                                 "role": "Agent"}]
+    assert rel.twin.photo  # avatar with robot badge
+    from taiga.projects.notifications.choices import NotifyLevel
+    from taiga.projects.notifications.models import NotifyPolicy
+    assert NotifyPolicy.objects.get(user=rel.twin, project=project).notify_level == NotifyLevel.none
+    assert rel.twin.email == "alice+agent-ci@intern.test"
+
+
+def test_new_project_membership_adds_twin_and_leaving_removes_it(alice, project):
+    rel = agents.create_twin(alice, "ci")
+    p2 = f.ProjectFactory()
+    m = f.MembershipFactory(project=p2, user=alice, role=f.RoleFactory(project=p2, permissions=MEMBER_PERMS),
+                            token=None)
+    assert member(p2, rel.twin) is not None
+    m.delete()
+    assert member(p2, rel.twin) is None
+
+
+def test_names_and_limits(alice, settings):
+    agents.create_twin(alice, "ci")
+    with pytest.raises(ValueError):
+        agents.create_twin(alice, "ci")
+    with pytest.raises(ValueError):
+        agents.create_twin(alice, "Not Valid")
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "AGENT_MAX_TWINS": 2}
+    agents.create_twin(alice, "two")
+    with pytest.raises(ValueError):
+        agents.create_twin(alice, "three")
+
+
+def test_twin_follows_owner_name_and_activity(alice, project):
+    rel = agents.create_twin(alice, "ci")
+    alice.full_name = "Alice Renamed"
+    alice.save()
+    rel.twin.refresh_from_db()
+    assert rel.twin.full_name == "Alice Renamed (Agent: ci)"
+    alice.is_active = False
+    alice.save()
+    rel.twin.refresh_from_db()
+    assert not rel.twin.is_active
+    alice.is_active = True
+    alice.save()
+    rel.twin.refresh_from_db()
+    assert rel.twin.is_active
+
+
+# --- subset rule ---------------------------------------------------------------------------------
+
+def test_twin_suspended_while_owner_has_fewer_rights(alice, project):
+    m = member(project, alice)
+    m.role = project._viewer_role
+    m.save()
+    rel = agents.create_twin(alice, "ci")
+    assert member(project, rel.twin) is None and state(project, rel) == "suspended"
+    m.role = project._member_role
+    m.save()
+    assert member(project, rel.twin) is not None and state(project, rel) is None
+    # owner's role loses rights later -> twin suspended again
+    m.role = project._viewer_role
+    m.save()
+    assert member(project, rel.twin) is None and state(project, rel) == "suspended"
+    assert AuthEvent.objects.filter(event="twin_suspended").exists()
+
+
+def test_role_permission_change_is_rechecked(alice, project):
+    rel = agents.create_twin(alice, "ci")
+    agent_role = member(project, rel.twin).role
+    agent_role.permissions = agent_role.permissions + ["delete_project"]  # not even an admin permission of alice
+    agent_role.save()
+    assert member(project, rel.twin) is None and state(project, rel) == "suspended"
+    agent_role.permissions = [p for p in agent_role.permissions if p != "delete_project"]
+    agent_role.save()
+    assert member(project, rel.twin) is not None
+
+
+def test_manual_role_by_admin_kept_but_subset_rule_applies(alice, project):
+    rel = agents.create_twin(alice, "ci")
+    tm = member(project, rel.twin)
+    tm.role = project._viewer_role  # weaker: fine
+    tm.save()
+    assert member(project, rel.twin).role == project._viewer_role
+    strong = f.RoleFactory(project=project, name="Strong", permissions=MEMBER_PERMS + ["delete_milestone"])
+    tm = member(project, rel.twin)
+    tm.role = strong
+    tm.save()
+    assert member(project, rel.twin) is None
+    st = TwinProjectState.objects.get(project=project, twin=rel)
+    assert st.state == "suspended" and st.role == strong  # restored with this role once it fits
+    strong.permissions = MEMBER_PERMS
+    strong.save()
+    assert member(project, rel.twin).role == strong
+
+
+def test_twin_never_admin(alice, project):
+    rel = agents.create_twin(alice, "ci")
+    tm = member(project, rel.twin)
+    tm.is_admin = True
+    tm.save()
+    assert not member(project, rel.twin).is_admin
+
+
+# --- exclusion by project admins -------------------------------------------------------------------
+
+def test_admin_removal_is_remembered_and_restorable(alice, project, admin_user, client):
+    rel = agents.create_twin(alice, "ci")
+    member(project, rel.twin).delete()
+    assert state(project, rel) == "excluded"
+    m = member(project, alice)  # changes of the owner's membership do not bring it back
+    m.save()
+    agents.sync_twin(rel)
+    assert member(project, rel.twin) is None
+    url = f"{TOKENS}projects/{project.id}/agents"
+    j = jwt_for(admin_user)
+    body = client.get(url, **H(j)).json()
+    assert [t["state"] for t in body["twins"]] == ["excluded"]
+    r = client.json.post(f"{url}/{rel.id}/restore", "{}", **H(j))
+    assert r.status_code == 200 and member(project, rel.twin) is not None
+
+
+def test_project_page_only_for_admins_and_default_role(alice, project, admin_user, client, idp):
+    url = f"{TOKENS}projects/{project.id}/agents"
+    assert client.get(url, **H(jwt_for(alice, idp))).status_code == 403
+    j = jwt_for(admin_user)
+    r = client.json.put(url, json.dumps({"default_role_id": project._viewer_role.id}), **H(j))
+    assert r.status_code == 200 and r.json()["default_role_id"] == project._viewer_role.id
+    rel = agents.create_twin(alice, "ci")
+    assert member(project, rel.twin).role == project._viewer_role
+    other = f.ProjectFactory()
+    r = client.json.put(url, json.dumps({"default_role_id": other.roles.first().id}), **H(j))
+    assert r.status_code == 400
+
+
+def test_deleting_default_role_moves_default_to_target(alice, project, admin_user, client):
+    rel = agents.create_twin(alice, "ci")
+    default = ProjectAgentSettings.objects.get(project=project).default_role
+    r = client.delete(f"/api/v1/roles/{default.id}?moveTo={project._viewer_role.id}", **H(jwt_for(admin_user)))
+    assert r.status_code == 204, r.content
+    assert ProjectAgentSettings.objects.get(project=project).default_role == project._viewer_role
+    assert member(project, rel.twin).role == project._viewer_role
+
+
+# --- deactivation ----------------------------------------------------------------------------------
+
+def test_owner_removes_agent(alice, project, client, idp):
+    rel = agents.create_twin(alice, "ci")
+    tok, plain = make_token(rel.twin)
+    r = client.json.post(f"{TOKENS}twins/{rel.id}/deactivate", "{}", **H(jwt_for(alice, idp)))
+    assert r.status_code == 200
+    rel.refresh_from_db()
+    rel.twin.refresh_from_db()
+    tok.refresh_from_db()
+    assert not rel.active and not rel.twin.is_active and tok.revoked_at is not None
+    assert member(project, rel.twin) is None
+    assert client.get("/api/v1/projects", **H(plain)).status_code == 401
+    again = agents.create_twin(alice, "ci")  # same name: reactivated, same account
+    assert again.pk == rel.pk and member(project, again.twin) is not None
+
+
+def test_agents_switched_off(alice, project, client, settings, idp):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(alice, allow_human=True, twin=rel)
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "AGENTS": False}
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(plain)).status_code == 401
+    assert client.get("/api/v1/projects", **H(plain)).status_code == 200  # as the human
+    r = client.json.post(TOKENS + "twins/", json.dumps({"name": "x"}), **H(jwt_for(alice, idp)))
+    assert r.status_code == 400
+    agents.sync_all()
+    rel.twin.refresh_from_db()
+    assert not rel.twin.is_active and member(project, rel.twin) is not None  # kept for re-enabling
+
+
+# --- actor header and networks ----------------------------------------------------------------------
+
+def _task_setup(project, owner):
+    us = f.UserStoryFactory(project=project, owner=owner, milestone=None)
+    f.TaskStatusFactory(project=project)
+    return us
+
+
+def test_actor_header_selects_identity(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    us = _task_setup(project, alice)
+    _tok, plain = make_token(alice, ["read", "write"], allow_human=True, twin=rel, default_actor="human")
+    body = json.dumps({"project": project.id, "user_story": us.id, "subject": "t"})
+    r = client.json.post("/api/v1/tasks", body, **H(plain))
+    assert r.status_code == 201 and r.json()["owner"] == alice.id
+    r = client.json.post("/api/v1/tasks", body, HTTP_X_TAIGA_ACTOR="agent", HTTP_X_AGENT_SESSION="s-1",
+                         HTTP_X_AGENT_MODEL="m-1", **H(plain))
+    assert r.status_code == 201 and r.json()["owner"] == rel.twin.id
+    from taiga.projects.history.models import HistoryEntry
+    entry = HistoryEntry.objects.filter(key=f"tasks.task:{r.json()['id']}").first()
+    assert entry.user["taiga_auth"] == {"actor": "agent", "owner": "alice", "twin": "ci", "via": None,
+                                        "session": "s-1", "model": "m-1"}
+    ev = AuthEvent.objects.filter(event="agent_request").latest("id")
+    assert ev.data["session"] == "s-1" and ev.data["owner"] == "alice"
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="robot", **H(plain)).status_code == 403
+    human_only, plain2 = make_token(alice)
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(plain2)).status_code == 403
+
+
+def test_agent_requests_only_from_agent_networks(alice, project, client, settings):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(alice, allow_human=True, twin=rel)
+    outside = {"REMOTE_ADDR": "203.0.113.5"}
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **outside, **H(plain)).status_code == 403
+    assert client.get("/api/v1/projects", **outside, **H(plain)).status_code == 200
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "TOKEN_NETWORKS": ["10.0.0.0/8"]}
+    assert client.get("/api/v1/projects", **outside, **H(plain)).status_code == 403
+    assert AuthEvent.objects.filter(event="token_denied", data__reason="token_network").exists()
+
+
+def test_twin_cannot_use_token_endpoints(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(rel.twin)
+    assert client.get(TOKENS, HTTP_X_TAIGA_ACTOR="agent", **H(plain)).status_code == 403  # path blocked
+
+
+def test_mail_settings(alice, project, client, idp):
+    rel = agents.create_twin(alice, "ci")
+    j = jwt_for(alice, idp)
+    url = f"{TOKENS}twins/{rel.id}"
+    r = client.json.patch(url, json.dumps({"mail_mode": "custom", "email": "bot@elsewhere.example"}), **H(j))
+    assert r.status_code == 200 and r.json()["email"] == "bot@elsewhere.example"
+    from taiga.projects.notifications.choices import NotifyLevel
+    from taiga.projects.notifications.models import NotifyPolicy
+    assert NotifyPolicy.objects.get(user=rel.twin, project=project).notify_level == NotifyLevel.involved
+    r = client.json.patch(url, json.dumps({"mail_mode": "custom", "email": alice.email}), **H(j))
+    assert r.status_code == 400  # address of another account
+    r = client.json.patch(url, json.dumps({"mail_mode": "off"}), **H(j))
+    assert r.json()["email"] == "alice+agent-ci@intern.test"
+
+
+def test_token_with_new_agent(alice, project, client, idp):
+    r = client.json.post(TOKENS, json.dumps({"name": "mcp", "act_as": "both", "new_twin_name": "assistant",
+                                             "default_actor": "agent", "expires_in_days": 7}),
+                         **H(jwt_for(alice, idp)))
+    assert r.status_code == 201, r.content
+    b = r.json()
+    assert b["actors"] == ["human", "agent"] and b["twin"]["name"] == "assistant" and b["default_actor"] == "agent"
+    assert member(project, AgentTwin.objects.get(name="assistant").twin) is not None
+    listing = client.get(TOKENS, **H(jwt_for(alice, idp))).json()
+    assert listing["agents"] and [t["name"] for t in listing["twins"]] == ["assistant"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_moved_twin_tokens_to_owner():
+    """0002: tokens that belonged to a twin belong to its owner and act only as the twin."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+    owner = f.UserFactory(username="o1")  # before going back (signals use the current schema)
+    tw = f.UserFactory(username="o1-agent")
+    executor = MigrationExecutor(connection)
+    app = "taiga_contrib_agenttokens"
+    executor.migrate([(app, "0001_initial")])
+    old = executor.loader.project_state([(app, "0001_initial")]).apps
+    old.get_model(app, "AgentTwin").objects.create(owner_id=owner.id, twin_id=tw.id, agent_type="")
+    old.get_model(app, "AccessToken").objects.create(user_id=tw.id, name="t", prefix="abcdefgh", secret_hash="x",
+                                                     scopes=["read"], expires_at="2030-01-01T00:00:00Z")
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    executor.migrate(executor.loader.graph.leaf_nodes())
+    tok = AccessToken.objects.get(prefix="abcdefgh")
+    assert tok.user_id == owner.id and tok.twin.name == "agent" and not tok.allow_human
+    assert tok.default_actor == "agent"
+
+
+# --- mode B: exchanged IdP tokens with act ----------------------------------------------------------
+
+class FakeIdP:
+    def __init__(self):
+        self.key = RSAKey.generate_key(2048, parameters={"kid": "k1", "alg": "RS256", "use": "sig"})
+
+    def get_json(self, url):
+        if url.endswith("/.well-known/openid-configuration"):
+            return {"issuer": "https://idp.example", "jwks_uri": "https://idp.example/jwks"}
+        return KeySet([self.key]).as_dict(private=False)
+
+    def token(self, **claims):
+        now = int(time.time())
+        base = {"iss": "https://idp.example", "aud": "https://taiga.test", "sub": "sub-alice", "iat": now,
+                "exp": now + 300, "scope": "taiga:read taiga:write"}
+        base.update(claims)
+        return jose_jwt.encode({"alg": "RS256", "kid": "k1"}, {k: v for k, v in base.items() if v is not None},
+                               self.key)
+
+
+@pytest.fixture
+def exchange(settings, idp):
+    from django.core.cache import cache
+    from taiga_contrib_oidcmulti import provider
+    cache.clear()
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "EXCHANGE_IDPS": ["tine-a"],
+                           "EXCHANGE_AUDIENCE": "https://taiga.test"}
+    fake = FakeIdP()
+    with mock.patch.object(provider, "_get_json", side_effect=fake.get_json):
+        yield fake
+
+
+def test_exchanged_token_with_act_acts_as_twin(alice, project, client, exchange):
+    us = _task_setup(project, alice)
+    t = exchange.token(act={"sub": "claude-code"})
+    body = json.dumps({"project": project.id, "user_story": us.id, "subject": "via gateway"})
+    r = client.json.post("/api/v1/tasks", body, **H(t))
+    assert r.status_code == 201, r.content
+    rel = AgentTwin.objects.get(owner=alice, act_id="claude-code")  # created automatically
+    assert r.json()["owner"] == rel.twin.id and rel.name == "claude-code"
+    # human via agent: the human acts, the record shows the agent
+    r = client.json.post("/api/v1/tasks", body, HTTP_X_TAIGA_ACTOR="human", **H(t))
+    assert r.status_code == 201 and r.json()["owner"] == alice.id
+    from taiga.projects.history.models import HistoryEntry
+    entry = HistoryEntry.objects.filter(key=f"tasks.task:{r.json()['id']}").first()
+    assert entry.user["pk"] == alice.id and entry.user["taiga_auth"]["via"] == "agent:claude-code"
+
+
+def test_exchanged_token_rules(alice, project, client, exchange, settings):
+    assert client.get("/api/v1/projects", **H(exchange.token(act={"sub": "a"})),
+                      REMOTE_ADDR="203.0.113.5").status_code == 403  # agent outside the gateway network
+    assert client.get("/api/v1/projects", **H(exchange.token(aud="other"))).status_code == 401
+    assert client.get("/api/v1/projects", **H(exchange.token(sub="unknown"))).status_code == 401
+    assert client.get("/api/v1/projects", **H(exchange.token(scope="openid"))).status_code == 403
+    ro = exchange.token(scope="taiga:read", act={"sub": "a"})
+    assert client.get("/api/v1/projects", **H(ro)).status_code == 200
+    assert client.json.post("/api/v1/tasks", "{}", **H(ro)).status_code == 403
+    no_act = exchange.token()
+    assert client.get("/api/v1/users/me", **H(no_act)).status_code == 403  # token path rules apply
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(no_act)).status_code == 403
+    settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "EXCHANGE_AUTO_CREATE_TWINS": False}
+    assert client.get("/api/v1/projects", **H(exchange.token(act={"sub": "unknown-agent"}))).status_code == 403
+    # Taiga's own JWTs still work
+    assert client.get("/api/v1/projects", **H(jwt_for(alice, IdentityProvider.objects.get()))).status_code == 200
+
+
+def test_deleting_project_or_users_with_agents(alice, project, admin_user):
+    rel = agents.create_twin(alice, "ci")
+    p2 = f.ProjectFactory()
+    f.MembershipFactory(project=p2, user=alice, role=f.RoleFactory(project=p2, permissions=MEMBER_PERMS), token=None)
+    assert member(p2, rel.twin) is not None
+    p2.delete_related_content()  # like Taiga's project deletion (disconnects Taiga's own signals)
+    p2.delete()
+    assert not TwinProjectState.objects.filter(twin=rel).exists()
+    rel.twin.delete()  # deleting the agent account (e.g. by a Taiga admin)
+    assert not AgentTwin.objects.filter(pk=rel.pk).exists()
+    rel2 = agents.create_twin(alice, "ci")
+    alice.delete()
+    assert not AgentTwin.objects.filter(pk=rel2.pk).exists()
+    rel2.twin.refresh_from_db()
+    assert not rel2.twin.is_active  # agent account without its person: deactivated
+

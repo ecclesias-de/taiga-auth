@@ -25,8 +25,14 @@ from taiga.projects.models import Membership, Project
 from taiga_contrib_agenttokens.models import AccessToken
 alice = User.objects.get(username='alice')
 lab = Project.objects.get(slug='lab')
-Membership.objects.get_or_create(user=alice, project=lab, defaults={'role': lab.roles.order_by('order').last()})
+m, _ = Membership.objects.get_or_create(user=alice, project=lab, defaults={'role': lab.roles.get(slug='back')})
+if m.role.slug != 'back':
+    m.role = lab.roles.get(slug='back'); m.save()
 AccessToken.objects.filter(created_by=alice).delete()
+from taiga_contrib_agenttokens import agents
+from taiga_contrib_agenttokens.models import AgentTwin
+for rel in AgentTwin.objects.filter(owner=alice, active=True).exclude(name='assistant'):
+    agents.deactivate_twin(rel)  # only the demo agent on the screenshot
 print('demo accounts ready')
 "
 $LAB --profile test run --rm -e DEMO_PASSWORD="$PW" e2e python tools/screenshots.py

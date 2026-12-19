@@ -1,52 +1,36 @@
 from datetime import timedelta
 
-from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.utils.translation import gettext as _
 from django.utils import timezone
 
 from taiga_contrib_authcore import audit, conf
-from taiga_contrib_authcore.models import UserAuthPolicy
-from taiga_contrib_authcore.policy import set_policy
 
 from .models import AccessToken, AgentTwin
 
 
-@transaction.atomic
-def create_twin(owner, agent_type="", by=None, request=None):
-    """Creates "First Last (Agent)" with mode=service. Project memberships are set by the admin
-    (role "Agent") – rights come from Taiga's normal member management."""
-    User = get_user_model()
-    suffix = f"-{agent_type}" if agent_type else ""
-    base = f"{owner.username}-agent{suffix}"[:240]
-    username, i = base, 1
-    while User.objects.filter(username__iexact=username).exists():
-        i += 1
-        username = f"{base}-{i}"
-    local, _, domain = (owner.email or f"{owner.username}@agents.invalid").partition("@")
-    email = f"{local}+agent{suffix}{'' if i == 1 else i}@{domain}"
-    label = f" {agent_type}" if agent_type else ""
-    twin = User.objects.create(username=username, email=email,
-                               full_name=f"{owner.get_full_name() or owner.username} (Agent{label})",
-                               verified_email=True, accepted_terms=True, read_new_terms=True)
-    twin.set_unusable_password()
-    twin.save(update_fields=["password"])
-    set_policy(twin, UserAuthPolicy.MODE_SERVICE, by=by, request=request)
-    rel = AgentTwin.objects.create(twin=twin, owner=owner, agent_type=agent_type)
-    audit.record("twin_created", request=request, user=twin, owner=owner.username,
-                 by=getattr(by, "username", None))
-    return rel
+def create_twin(owner, name="agent", by=None, request=None):
+    """Kept for callers/tests: see agents.create_twin."""
+    from .agents import create_twin as _create
+    return _create(owner, name, by=by, request=request)
 
 
-def token_targets(user):
-    """For whom may `user` create tokens? Themselves + their twins."""
-    return [user] + [t.twin for t in AgentTwin.objects.select_related("twin").filter(owner=user).order_by("id")]
+def own_twins(user, active_only=True):
+    qs = AgentTwin.objects.select_related("twin", "owner").filter(owner=user)
+    return qs.filter(active=True) if active_only else qs
 
 
-def create_token(*, creator, target, name, scopes, expires_in_days, allowed_paths=None,
-                 allowed_project_ids=None, request=None):
-    max_days = int(conf.get("AGENT_TOKEN_MAX_DAYS"))
-    days = int(expires_in_days)
+def create_token(*, creator, name, scopes, expires_in_days, allow_human=True, twin=None, default_actor=None,
+                 allowed_paths=None, allowed_project_ids=None, request=None):
+    """Token of `creator`. allow_human / twin: who may act with it; default_actor without header."""
+    if not allow_human and twin is None:
+        raise ValueError(_("The token must be allowed to act as you or as an agent."))
+    if twin is not None and (twin.owner_id != creator.id or not twin.active):
+        raise ValueError(_("Tokens only for yourself or your own agents."))
+    max_days = int(conf.get("AGENT_TOKEN_MAX_DAYS" if twin is not None else "TOKEN_MAX_DAYS"))
+    try:
+        days = int(expires_in_days)
+    except (TypeError, ValueError):
+        days = 0
     if days < 1 or days > max_days:
         raise ValueError(_("Validity must be between 1 and %(max)d days.") % {"max": max_days})
     scopes = sorted(set(scopes or []))
@@ -54,12 +38,19 @@ def create_token(*, creator, target, name, scopes, expires_in_days, allowed_path
         raise ValueError(_("Permission must be read and/or write."))
     if "write" in scopes and "read" not in scopes:
         scopes = ["read", "write"]
+    if default_actor not in (AccessToken.ACTOR_HUMAN, AccessToken.ACTOR_AGENT):
+        default_actor = AccessToken.ACTOR_HUMAN if allow_human else AccessToken.ACTOR_AGENT
+    if (default_actor == AccessToken.ACTOR_HUMAN and not allow_human) or \
+            (default_actor == AccessToken.ACTOR_AGENT and twin is None):
+        raise ValueError(_("The default must be one of the allowed identities."))
     tok, plain = AccessToken.generate(
-        user=target, name=name[:100], scopes=scopes, allowed_paths=allowed_paths or None,
+        user=creator, allow_human=bool(allow_human), twin=twin, default_actor=default_actor,
+        name=name[:100], scopes=scopes, allowed_paths=allowed_paths or None,
         allowed_project_ids=[int(p) for p in allowed_project_ids] if allowed_project_ids else None,
         expires_at=timezone.now() + timedelta(days=days), created_by=creator)
-    audit.record("token_created", request=request, user=target, by=creator.username,
-                 token=f"tgat_{tok.prefix}", name=tok.name, scopes=scopes, days=days)
+    audit.record("token_created", request=request, user=creator, by=creator.username,
+                 token=f"tgat_{tok.prefix}", name=tok.name, scopes=scopes, days=days,
+                 actors=tok.actors, twin=twin.name if twin else None, default_actor=default_actor)
     return tok, plain
 
 

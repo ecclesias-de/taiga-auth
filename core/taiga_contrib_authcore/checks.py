@@ -131,7 +131,7 @@ def check_users_without_policy(app_configs=None, **kwargs):
         return [checks.Warning(
             f"{n} active user(s) without a login policy: they cannot sign in.",
             hint="Run `manage.py authcore_rollout --dry-run`, then `manage.py authcore_rollout` "
-                 "(docs/BETRIEB.md §4).", id="authcore.W011")]
+                 "(docs/operations.md, rollout).", id="authcore.W011")]
     return []
 
 

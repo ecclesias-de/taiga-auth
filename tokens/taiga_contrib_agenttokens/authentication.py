@@ -2,7 +2,9 @@
 
 Comes BEFORE PolicyJWTAuthentication. Returns None for everything else, so the JWT check
 takes over. Enforces scope, paths and (best effort) projects directly in authenticate().
-The actual permissions are Taiga's roles of the token owner (usually a twin).
+
+A token belongs to a human. Per request it acts as the human or as the token's twin
+(X-Taiga-Actor, see actor.py); the actual permissions are Taiga's roles of the acting account.
 
 Limitation of allowed_project_ids: Taiga passes project IDs inconsistently (query `project`,
 body `project`, or only implicitly via the object of a detail URL). Checked here: query
@@ -37,7 +39,9 @@ class AgentTokenAuthentication(BaseAuthentication):
     def authenticate(self, request):
         from taiga_contrib_authcore import audit
         from taiga_contrib_authcore.netutil import client_ip
+        from taiga_contrib_authcore import conf
         from taiga_contrib_authcore.policy import get_policy
+        from .actor import AGENT, bind, check_networks, requested_actor, twin_usable
         from .models import PREFIX, AccessToken
         from .rules import is_allowed
 
@@ -50,7 +54,7 @@ class AgentTokenAuthentication(BaseAuthentication):
             return None
         body = parts[1][len(PREFIX):]
         prefix, _sep, secret = body.partition("_")
-        tok = AccessToken.objects.select_related("user").filter(prefix=prefix).first() if len(prefix) == 8 else None
+        tok = AccessToken.objects.select_related("user", "twin", "twin__twin", "twin__owner").filter(prefix=prefix).first() if len(prefix) == 8 else None
         if tok is None or not secret or not tok.check_secret(secret):
             raise exc.AuthenticationFailed(_("Invalid token."))
         if tok.revoked_at is not None or tok.expires_at <= timezone.now():
@@ -60,12 +64,24 @@ class AgentTokenAuthentication(BaseAuthentication):
         if not user.is_active or getattr(user, "is_system", False) or pol is None or pol.mode not in TOKEN_MODES:
             raise exc.AuthenticationFailed(_("Invalid token."))
 
+        actor = requested_actor(raw, tok.default_actor)
+        if actor not in tok.actors:
+            raise exc.PermissionDenied(_("This token may not act as %(actor)s.") % {"actor": actor})
+        rel = None
+        acting = user
+        if actor == AGENT:
+            rel = tok.twin
+            if not conf.get("AGENT_STATIC_TOKENS") or not twin_usable(rel):
+                raise exc.AuthenticationFailed(_("Agent not available."))
+            acting = rel.twin
+        check_networks(request, user, actor == AGENT, "agent_token")
+
         method = raw.method.upper()
         if "write" not in (tok.scopes or []) and method not in READ_METHODS:
             raise exc.PermissionDenied(_("Token scope 'read' does not allow this method."))
         path = raw.path
         if not is_allowed(path, method, tok.allowed_paths):
-            raise exc.PermissionDenied(_("Path not allowed for agent tokens."))
+            raise exc.PermissionDenied(_("Path not allowed for access tokens."))
         if tok.allowed_project_ids:
             self._check_projects(raw, tok.allowed_project_ids)
 
@@ -73,10 +89,12 @@ class AgentTokenAuthentication(BaseAuthentication):
         if tok.last_used_at is None or tok.last_used_at < now - USE_UPDATE_INTERVAL:
             ip = client_ip(request)
             if tok.last_used_at is None or tok.last_used_at < now - USE_AUDIT_INTERVAL:
-                audit.record("token_used", request=request, user=user, method="agent_token",
-                             token=f"{PREFIX}{tok.prefix}", name=tok.name)
+                audit.record("token_used", request=request, user=acting, method="agent_token",
+                             token=f"{PREFIX}{tok.prefix}", name=tok.name, actor=actor, owner=user.username)
             AccessToken.objects.filter(pk=tok.pk).update(last_used_at=now, last_used_ip=ip or None)
-        return user, tok
+        bind(request, raw, acting=acting, owner=user, rel=rel, actor=actor, via_agent=False,
+             kind="agent_token", token_label=f"{PREFIX}{tok.prefix}")
+        return acting, tok
 
     @staticmethod
     def _check_projects(raw, allowed):

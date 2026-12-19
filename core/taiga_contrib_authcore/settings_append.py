@@ -9,6 +9,14 @@ Environment variables:
     TAIGA_AUTH_ENC_KEY            Fernet key(s), comma-separated, first = current
     TAIGA_AUTH_BREAKGLASS_NETWORKS, TAIGA_AUTH_ADMIN_NETWORKS, TAIGA_AUTH_TRUSTED_PROXIES
     TAIGA_AUTH_TOTP_ISSUER        issuer in the TOTP QR code, default "Taiga (<front domain>)"
+    TAIGA_AUTH_TOKEN_MAX_DAYS     access tokens, default 90
+    TAIGA_AUTH_TOKEN_NETWORKS     human token requests only from these networks (default: everywhere)
+    TAIGA_AUTH_AGENTS             agent twins on/off (default False)
+    TAIGA_AUTH_AGENT_NETWORKS     agent requests only from these networks (the gateway; required with AGENTS)
+    TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS, TAIGA_AUTH_AGENT_STATIC_TOKENS, TAIGA_AUTH_AGENT_MAX_TWINS,
+    TAIGA_AUTH_AGENT_ROLE_NAME, TAIGA_AUTH_AGENT_MAIL (off|owner|custom), TAIGA_AUTH_AGENT_MAIL_TEMPLATE
+    TAIGA_AUTH_EXCHANGE_IDPS      IdP slugs whose exchanged access tokens (act claim) are accepted
+    TAIGA_AUTH_EXCHANGE_AUDIENCE, TAIGA_AUTH_EXCHANGE_SCOPE_READ/_WRITE, TAIGA_AUTH_EXCHANGE_AUTO_CREATE_TWINS
     TAIGA_AUTH_ACCESS_MINUTES     default 15
     TAIGA_AUTH_REFRESH_HOURS      default 12
     TAIGA_AUTH_LAB                lab only (http issuers)
@@ -41,12 +49,16 @@ def apply(g):
 
     mw = list(g["MIDDLEWARE"])
     mw.insert(1 if mw and "Cors" in mw[0] else 0, "taiga_contrib_authcore.middleware.AuthPolicyMiddleware")
+    if "agenttokens" in plugins:
+        mw.insert(mw.index("taiga_contrib_authcore.middleware.AuthPolicyMiddleware") + 1,
+                  "taiga_contrib_agenttokens.middleware.AgentContextMiddleware")
     g["MIDDLEWARE"] = mw
 
     debug = g.get("DEBUG", False)
     auth_classes = []
     if "agenttokens" in plugins:
         auth_classes.append("taiga_contrib_agenttokens.authentication.AgentTokenAuthentication")
+        auth_classes.append("taiga_contrib_agenttokens.exchange.ExchangedTokenAuthentication")
     auth_classes.append("taiga_contrib_authcore.authentication.PolicyJWTAuthentication")
     if debug and _env_bool("TAIGA_AUTH_ALLOW_SESSION_IN_DEBUG", False):
         auth_classes.append("taiga.auth.backends.Session")
@@ -68,7 +80,21 @@ def apply(g):
         "BREAKGLASS_NETWORKS": _env_list("TAIGA_AUTH_BREAKGLASS_NETWORKS"),
         "ADMIN_NETWORKS": _env_list("TAIGA_AUTH_ADMIN_NETWORKS") or None,
         "TRUSTED_PROXIES": _env_list("TAIGA_AUTH_TRUSTED_PROXIES"),
-        "AGENT_TOKEN_MAX_DAYS": int(os.getenv("TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS", "90")),
+        "TOKEN_MAX_DAYS": int(os.getenv("TAIGA_AUTH_TOKEN_MAX_DAYS", "90")),
+        "TOKEN_NETWORKS": _env_list("TAIGA_AUTH_TOKEN_NETWORKS"),
+        "AGENTS": _env_bool("TAIGA_AUTH_AGENTS", False),
+        "AGENT_NETWORKS": _env_list("TAIGA_AUTH_AGENT_NETWORKS"),
+        "AGENT_TOKEN_MAX_DAYS": int(os.getenv("TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS", "30")),
+        "AGENT_STATIC_TOKENS": _env_bool("TAIGA_AUTH_AGENT_STATIC_TOKENS", True),
+        "AGENT_MAX_TWINS": int(os.getenv("TAIGA_AUTH_AGENT_MAX_TWINS", "5")),
+        "AGENT_ROLE_NAME": os.getenv("TAIGA_AUTH_AGENT_ROLE_NAME", "Agent"),
+        "AGENT_MAIL": os.getenv("TAIGA_AUTH_AGENT_MAIL", "off"),
+        "AGENT_MAIL_TEMPLATE": os.getenv("TAIGA_AUTH_AGENT_MAIL_TEMPLATE", "{local}+agent-{name}@{domain}"),
+        "EXCHANGE_IDPS": _env_list("TAIGA_AUTH_EXCHANGE_IDPS"),
+        "EXCHANGE_AUDIENCE": os.getenv("TAIGA_AUTH_EXCHANGE_AUDIENCE", ""),
+        "EXCHANGE_SCOPE_READ": os.getenv("TAIGA_AUTH_EXCHANGE_SCOPE_READ", "taiga:read"),
+        "EXCHANGE_SCOPE_WRITE": os.getenv("TAIGA_AUTH_EXCHANGE_SCOPE_WRITE", "taiga:write"),
+        "EXCHANGE_AUTO_CREATE_TWINS": _env_bool("TAIGA_AUTH_EXCHANGE_AUTO_CREATE_TWINS", True),
         "TOTP_ISSUER": os.getenv("TAIGA_AUTH_TOTP_ISSUER") or None,
         "LAB": lab,
         **g.get("TAIGA_AUTH", {}),

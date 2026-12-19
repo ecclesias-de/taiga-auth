@@ -2,7 +2,21 @@
   "isPack": true,
   "js": "plugins/taiga-auth-tokens/taiga-auth-tokens.js",
   "plugins": [
-    {"name": "Access tokens", "slug": "taiga-auth-tokens", "description": "API access tokens",
-     "type": "userSettings", "module": "taigaContrib.taigaAuthTokens", "template": "/plugins/taiga-auth-tokens/tokens.html"}
+    {
+      "name": "Access tokens",
+      "slug": "taiga-auth-tokens",
+      "description": "API access tokens",
+      "type": "userSettings",
+      "module": "taigaContrib.taigaAuthTokens",
+      "template": "/plugins/taiga-auth-tokens/tokens.html"
+    },
+    {
+      "name": "Agents",
+      "slug": "taiga-auth-agents",
+      "description": "Agent accounts in this project",
+      "type": "admin",
+      "module": "taigaContrib.taigaAuthTokens",
+      "template": "/plugins/taiga-auth-tokens/agents.html"
+    }
   ]
 }

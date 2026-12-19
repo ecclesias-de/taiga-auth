@@ -27,13 +27,13 @@ const used = new Set();
 const unescape = (s) => s.replace(/\\(['"\\])/g, "$1");
 for (const f of FILES) {
   const src = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");  // without comments
-  for (const re of [/taT\('((?:[^'\\]|\\.)*)'/g, /\b(?:R|ctx)\.t\("((?:[^"\\]|\\.)*)"/g, /ctx\.fail\("((?:[^"\\]|\\.)*)"/g]) {
+  for (const re of [/taT\('((?:[^'\\]|\\.)*)'/g, /\b(?:R|ctx|P)\.t\("((?:[^"\\]|\\.)*)"/g, /ctx\.fail\("((?:[^"\\]|\\.)*)"/g]) {
     for (const m of src.matchAll(re)) used.add(unescape(m[1]));
   }
 }
-// constants passed through R.t / ctx.t (NO_METHOD, OIDC_ERRORS, plugin names in the menu)
+// constants passed through R.t / ctx.t / P.t (NO_METHOD, OIDC_ERRORS, STATES, MAILS, plugin names in the menu)
 const missing = [...used].filter((t) => !de[t]);
-for (const name of ["Security", "Access tokens"]) if (!de[name]) missing.push(name);
+for (const name of ["Security", "Access tokens", "Agents"]) if (!de[name]) missing.push(name);
 const unused = Object.keys(de).filter((k) => !used.has(k));
 console.log(`texts: ${used.size}, de: ${Object.keys(de).length}, not referenced literally: ${unused.length}`);
 if (missing.length) {

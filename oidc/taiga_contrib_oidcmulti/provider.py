@@ -119,6 +119,31 @@ def validate_id_token(idp, id_token, nonce):
     return claims
 
 
+def validate_access_token(idp, token, audience):
+    """Access token issued by the IdP (RFC 9068 JWT, e.g. from RFC 8693 token exchange):
+    signature (JWKS), iss (exact), sub, exp (leeway ≤ 60 s), aud contains `audience`."""
+    try:
+        decoded = jwt.decode(token, lambda obj: _keyset_for(idp, obj.headers().get("kid")),
+                             algorithms=ALGORITHMS, registry=JWS_REGISTRY)
+    except JoseError as e:
+        raise OidcError("invalid_token", f"signature invalid: {e}")
+    claims = decoded.claims
+    leeway = min(int(conf.get("OIDC_LEEWAY_SECONDS")), 60)
+    try:
+        jwt.JWTClaimsRegistry(
+            leeway=leeway,
+            iss={"essential": True, "value": idp.issuer},
+            sub={"essential": True},
+            exp={"essential": True},
+        ).validate(claims)
+    except JoseError as e:
+        raise OidcError("invalid_token", f"claims invalid: {e}")
+    aud = claims.get("aud")
+    if not audience or audience not in (aud if isinstance(aud, list) else [aud]):
+        raise OidcError("invalid_token", "aud mismatch")
+    return claims
+
+
 def check_mfa(idp, claims):
     """require_claim: amr contains a value from mfa_amr_any OR acr in mfa_acr_values."""
     if idp.mfa_policy == IdentityProvider.MFA_TRUST_CONTRACT:

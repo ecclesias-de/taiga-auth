@@ -22,6 +22,7 @@ done
 run() {  # run <plugins> <pytest args...>
   local plugins=$1; shift
   docker run --rm --network "$NET" "${MOUNTS[@]}" -v "$ROOT:/plugins:ro" -w /taiga-back \
+    -v "$ROOT/deploy/taiga-back/test_settings.py:/taiga-back/settings/taiga_auth_test.py:ro" \
     -e TAIGA_AUTH_PLUGINS="$plugins" -e PYTHONDONTWRITEBYTECODE=1 -e DJANGO_SETTINGS_MODULE=settings.taiga_auth_test \
     --entrypoint python "$IMAGE" -m pytest -c /plugins/pytest.ini \
     -p no:cacheprovider --create-db "$@"

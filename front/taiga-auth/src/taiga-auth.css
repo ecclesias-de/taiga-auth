@@ -11,7 +11,7 @@
 .taiga-auth-qr svg { width: 200px; height: 200px; background: #fff; display: block; margin: 0 auto; }
 .taiga-auth-secret { word-break: break-all; user-select: all; }
 .taiga-auth-codes { columns: 2; list-style: none; padding: 0; font-family: monospace; }
-.taiga-auth-settings { max-width: 40rem; }
+.taiga-auth-settings { max-width: 52rem; }
 .taiga-auth-settings button { margin: .25rem .5rem .25rem 0; }
 .taiga-auth-settings table { width: 100%; border-collapse: collapse; }
 .taiga-auth-settings td, .taiga-auth-settings th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #e5e7eb; }
@@ -21,3 +21,12 @@
 .taiga-auth-inactive { opacity: .5; }
 .taiga-auth-alt { font-size: .8rem; text-align: center; margin: .25rem 0 0; }
 .taiga-auth-alt a { color: #9ca3af; }
+.taiga-auth-settings h3 { margin-top: 1.5rem; }
+.taiga-auth-settings select, .taiga-auth-settings input[type=text], .taiga-auth-settings input[type=email] { max-width: 24rem; }
+.taiga-auth-avatar { width: 32px; height: 32px; border-radius: 4px; vertical-align: middle; margin-right: .4rem; }
+.taiga-auth-state { display: inline-block; font-size: .75rem; padding: 0 .35rem; border-radius: 3px; background: #e5e7eb; color: #374151; margin: 0 .2rem .2rem 0; }
+.taiga-auth-state-member { background: #dcfce7; color: #166534; }
+.taiga-auth-state-suspended { background: #fef3c7; color: #92400e; }
+.taiga-auth-state-excluded { background: #fee2e2; color: #991b1b; }
+.taiga-auth-inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.taiga-auth-details summary { cursor: pointer; font-size: .85rem; color: #6b7280; }

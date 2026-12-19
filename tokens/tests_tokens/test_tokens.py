@@ -32,28 +32,43 @@ def idp():
     return i
 
 
+MEMBER_PERMS = ["view_project", "view_milestones", "view_epics", "view_us", "view_tasks", "view_issues",
+                "view_wiki_pages", "view_wiki_links", "add_us", "modify_us", "comment_us", "delete_us",
+                "add_task", "modify_task", "comment_task", "delete_task", "add_issue", "modify_issue",
+                "comment_issue", "add_epic", "modify_epic", "comment_epic", "add_wiki_page",
+                "modify_wiki_page", "comment_wiki_page"]
+
+
 @pytest.fixture
 def project():
+    from taiga_contrib_agenttokens.agents import ensure_agent_role
     p = f.ProjectFactory(slug="lab-x")
-    role = f.RoleFactory(project=p, slug="agent", permissions=[
-        "view_project", "view_us", "add_us", "modify_us", "comment_us", "view_tasks", "add_task", "modify_task"])
+    role = ensure_agent_role(p)
+    role.permissions = ["view_project", "view_us", "add_us", "modify_us", "comment_us", "view_tasks", "add_task",
+                        "modify_task"]
+    role.save()
     p._agent_role = role
+    p._member_role = f.RoleFactory(project=p, name="Member", permissions=MEMBER_PERMS)
     return p
 
 
 @pytest.fixture
-def alice(idp):
+def alice(idp, project):
     u = f.UserFactory(username="alice", email="alice@intern.test", full_name="Alice Intern")
     set_policy(u, "idp", idp)
     from taiga_contrib_authcore.models import ExternalIdentity
     ExternalIdentity.objects.create(idp=idp, sub="sub-a", user=u)
+    f.MembershipFactory(project=project, user=u, role=project._member_role, token=None)
     return u
 
 
 @pytest.fixture
-def twin(alice, project):
-    rel = create_twin(alice)
-    f.MembershipFactory(project=project, user=rel.twin, role=project._agent_role, token=None)
+def rel(alice, project):
+    return create_twin(alice, "mcp")
+
+
+@pytest.fixture
+def twin(rel):
     return rel.twin
 
 
@@ -66,15 +81,24 @@ def H(tok):
     return {"HTTP_AUTHORIZATION": f"Bearer {tok}"}
 
 
-def make_token(user, scopes=("read",), **kw):
-    defaults = dict(user=user, name="t", scopes=list(scopes), expires_at=timezone.now() + timedelta(days=1))
+def make_token(who, scopes=("read",), **kw):
+    """who = a twin user (token of its owner acting only as the twin) or a human."""
+    from taiga_contrib_agenttokens.agents import twin_rel
+    r = twin_rel(who)
+    defaults = dict(name="t", scopes=list(scopes), expires_at=timezone.now() + timedelta(days=1))
+    if r is not None:
+        defaults.update(user=r.owner, twin=r, allow_human=False, default_actor="agent")
+    else:
+        defaults.update(user=who)
     defaults.update(kw)
     return AccessToken.generate(**defaults)
 
 
-def test_twin_is_service_user(twin, alice):
-    assert twin.full_name == "Alice Intern (Agent)"
+def test_twin_is_service_user(twin, alice, project):
+    assert twin.full_name == "Alice Intern (Agent: mcp)" and twin.username == "alice-agent-mcp"
     assert twin.auth_policy.mode == "service" and not twin.has_usable_password()
+    m = project.memberships.get(user=twin)
+    assert m.role == project._agent_role and not m.is_admin
 
 
 def test_token_format_and_storage(twin):
@@ -111,10 +135,11 @@ def test_13_write_token_creates_task_as_twin(client, twin, project):
                                                                    "version": task["version"]}), **H(plain))
     assert r.status_code == 200, r.content
     hist = client.get(f"/api/v1/history/task/{task['id']}", **H(plain)).json()
-    assert hist and hist[0]["user"]["name"] == "Alice Intern (Agent)"
+    assert hist and hist[0]["user"]["name"] == "Alice Intern (Agent: mcp)"
+    assert hist[0]["user"]["taiga_auth"]["actor"] == "agent"
     from taiga.projects.history.models import HistoryEntry
     names = {h.user["name"] for h in HistoryEntry.objects.filter(key=f"tasks.task:{task['id']}")}
-    assert names == {"Alice Intern (Agent)"}
+    assert names == {"Alice Intern (Agent: mcp)"}
     # project settings stay read-only
     assert client.json.patch(f"/api/v1/projects/{project.id}", json.dumps({"name": "x"}), **H(plain)).status_code == 403
 
@@ -142,13 +167,13 @@ def test_token_of_deactivated_twin_invalid(client, twin):
 
 
 # --- #15 creation only with fresh proof ---------------------------------------------
-def test_15_idp_requires_fresh_login(client, alice, twin, idp):
+def test_15_idp_requires_fresh_login(client, alice, rel, idp):
     old = jwt_for(alice, idp, auth_time=int(time.time()) - 3600)
-    r = client.json.post(TOKENS, json.dumps({"name": "mcp", "user_id": twin.id}), **H(old))
+    r = client.json.post(TOKENS, json.dumps({"name": "mcp", "act_as": "agent", "twin_id": rel.id}), **H(old))
     assert r.status_code == 403 and "reauth_required" in r.content.decode()
     fresh = jwt_for(alice, idp, auth_time=int(time.time()) - 30)
-    r = client.json.post(TOKENS, json.dumps({"name": "mcp", "user_id": twin.id, "scopes": ["write"],
-                                             "expires_in_days": 30}), **H(fresh))
+    r = client.json.post(TOKENS, json.dumps({"name": "mcp", "act_as": "agent", "twin_id": rel.id,
+                                             "scopes": ["write"], "expires_in_days": 30}), **H(fresh))
     assert r.status_code == 201, r.content
     body = r.json()
     assert body["token"].startswith("tgat_") and body["scopes"] == ["read", "write"]
@@ -181,14 +206,23 @@ def test_local_without_mfa_plugin_cannot_create_tokens(client, monkeypatch):
     assert r.status_code == 403 and "mfa plugin" in r.content.decode()
 
 
-def test_only_self_or_own_twins_and_limits(client, alice, twin, idp):
-    other = f.UserFactory()
-    set_policy(other, "service")
+def test_only_own_twins_and_limits(client, alice, rel, idp, project):
+    bob = f.UserFactory()
+    set_policy(bob, "local_mfa")
+    f.MembershipFactory(project=project, user=bob, role=project._member_role, token=None)
+    bobs = create_twin(bob, "bot")
     fresh = jwt_for(alice, idp)
-    assert client.json.post(TOKENS, json.dumps({"name": "x", "user_id": other.id}), **H(fresh)).status_code == 403
-    r = client.json.post(TOKENS, json.dumps({"name": "x", "user_id": twin.id, "expires_in_days": 91}), **H(fresh))
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "act_as": "agent", "twin_id": bobs.id}), **H(fresh))
+    assert r.status_code == 404
+    # agent tokens: at most AGENT_TOKEN_MAX_DAYS (30), human tokens TOKEN_MAX_DAYS (90)
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "act_as": "agent", "twin_id": rel.id,
+                                             "expires_in_days": 31}), **H(fresh))
     assert r.status_code == 400
-    r = client.json.post(TOKENS, json.dumps({"name": "x", "user_id": twin.id, "scopes": ["admin"]}), **H(fresh))
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "expires_in_days": 90}), **H(fresh))
+    assert r.status_code == 201
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "expires_in_days": 91}), **H(fresh))
+    assert r.status_code == 400
+    r = client.json.post(TOKENS, json.dumps({"name": "x", "scopes": ["admin"]}), **H(fresh))
     assert r.status_code == 400
 
 
@@ -207,7 +241,7 @@ def test_revoke_via_endpoint(client, alice, twin, idp):
     assert client.get("/api/v1/projects", **H(plain)).status_code == 401
     stranger = f.UserFactory()
     set_policy(stranger, "local_mfa")
-    tok2, _ = make_token(twin)
+    tok2, _ = make_token(twin)  # belongs to alice
     assert client.json.post(f"{TOKENS}{tok2.id}/revoke", "{}", **H(jwt_for(stranger))).status_code == 404
 
 

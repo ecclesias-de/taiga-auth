@@ -25,3 +25,14 @@ def test_w011_until_rollout():
 def test_w011_ignores_inactive_users():
     f.UserFactory.create(is_active=False)
     assert "authcore.W011" not in ids()
+
+
+def test_w012_several_idps_without_prefix():
+    from taiga_contrib_authcore.checks import check_username_prefixes
+    from .helpers import make_idp
+    make_idp("a")
+    assert not check_username_prefixes()
+    make_idp("b")
+    assert [m.id for m in check_username_prefixes()] == ["authcore.W012"]
+    make_idp("c", username_prefix="c-")
+    assert "a, b" in check_username_prefixes()[0].msg

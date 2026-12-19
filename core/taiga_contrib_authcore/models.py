@@ -7,6 +7,7 @@ circularly. The OIDC *flows* are entirely in oidcmulti.
 """
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -39,6 +40,11 @@ class IdentityProvider(models.Model):
         help_text="⚠ a missing email_verified counts as verified (IdP manages emails itself). "
                   "An email_verified=false that is actually sent is still rejected.")
     allow_auto_provision = models.BooleanField(default=False)
+    username_prefix = models.CharField(
+        max_length=30, blank=True, default="",
+        validators=[RegexValidator(r"^[A-Za-z0-9_.-]*$", "letters, digits, _ . - only")],
+        help_text="prefix for usernames of accounts created via this IdP (e.g. 'partner-'). "
+                  "Recommended as soon as there is more than one IdP. Existing accounts keep their username.")
     enabled = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -84,7 +90,7 @@ class UserAuthPolicy(models.Model):
     MODE_SERVICE = "service"
     MODE_BREAKGLASS = "breakglass"
     MODES = [
-        (MODE_IDP, "idp – login only via the assigned IdP"),
+        (MODE_IDP, "idp – login via the assigned IdP (password + TOTP only with allow_local)"),
         (MODE_LOCAL_MFA, "local_mfa – password + TOTP"),
         (MODE_SERVICE, "service – no interactive login, only agent tokens"),
         (MODE_BREAKGLASS, "breakglass – password + TOTP, only from configured networks"),
@@ -94,6 +100,10 @@ class UserAuthPolicy(models.Model):
                                 primary_key=True, related_name="auth_policy")
     mode = models.CharField(max_length=20, choices=MODES)
     idp = models.ForeignKey(IdentityProvider, null=True, blank=True, on_delete=models.PROTECT)
+    allow_local = models.BooleanField(
+        default=False,
+        help_text="mode=idp only: also allow password + TOTP. The login mask still sends the user to the "
+                  "IdP; the local login is offered via a small link.")
     # Increased on every change -> all JWTs issued before become invalid (claim "tep").
     token_epoch = models.PositiveIntegerField(default=1)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
@@ -104,13 +114,16 @@ class UserAuthPolicy(models.Model):
         verbose_name_plural = "user auth policies"
 
     def __str__(self):
-        return f"{self.user}: {self.mode}" + (f" ({self.idp.slug})" if self.idp_id else "")
+        return (f"{self.user}: {self.mode}" + (f" ({self.idp.slug})" if self.idp_id else "")
+                + (" +local" if self.allow_local else ""))
 
     def clean(self):
         if self.mode == self.MODE_IDP and not self.idp_id:
             raise ValidationError({"idp": "mode=idp requires an IdP"})
         if self.mode != self.MODE_IDP and self.idp_id:
             raise ValidationError({"idp": "an IdP is only allowed with mode=idp"})
+        if self.mode != self.MODE_IDP and self.allow_local:
+            raise ValidationError({"allow_local": "only for mode=idp (other modes are local anyway)"})
 
 
 class AuthEvent(models.Model):

@@ -1,7 +1,10 @@
 """Rollout of the auth plugins (run once, idempotent):
 
-1. Every user without a policy gets `local_mfa` (TOTP setup at the next login).
-   --breakglass <username>... gets `breakglass`.
+1. Every user without a policy gets a policy:
+   - email domain belongs to an enabled IdP (oidcmulti installed) -> `idp` (linked at the first
+     SSO login, keeps the username; local login only with allow_local),
+   - otherwise `local_mfa` (TOTP setup at the next login),
+   - --breakglass <username>... gets `breakglass`.
 2. Invalidate all existing Taiga refresh tokens.
    Technically this already happens through the claim requirement (tam/tep) in PolicyJWTAuthentication
    and the refresh middleware: tokens from before the rollout do not carry these claims.
@@ -13,7 +16,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from taiga.auth.token_denylist.models import DenylistedToken, OutstandingToken
-from taiga_contrib_authcore import audit
+from taiga_contrib_authcore import assign, audit
 from taiga_contrib_authcore.models import UserAuthPolicy
 from taiga_contrib_authcore.policy import set_policy
 
@@ -32,10 +35,16 @@ class Command(BaseCommand):
             pk__in=UserAuthPolicy.objects.values("user_id"))
         n_pol = 0
         for user in users:
-            mode = UserAuthPolicy.MODE_BREAKGLASS if user.username in breakglass else UserAuthPolicy.MODE_LOCAL_MFA
-            self.stdout.write(f"{user.username}: {mode}")
+            idp = None
+            if user.username in breakglass:
+                mode = UserAuthPolicy.MODE_BREAKGLASS
+            elif assign.enabled() and (idp := assign.idp_for_email(user.email)):
+                mode = UserAuthPolicy.MODE_IDP
+            else:
+                mode = UserAuthPolicy.MODE_LOCAL_MFA
+            self.stdout.write(f"{user.username}: {mode}" + (f" ({idp.slug})" if idp else ""))
             if not dry_run:
-                set_policy(user, mode)
+                set_policy(user, mode, idp)
             n_pol += 1
         for username in breakglass:
             user = User.objects.filter(username=username).first()

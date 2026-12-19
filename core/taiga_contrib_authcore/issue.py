@@ -21,7 +21,7 @@ def issue_tokens(user, *, method, request, idp=None, auth_time=None, extra_audit
     pol = assert_can_issue(user, method, request, idp=idp)
     data = dict(UserAdminSerializer(user).data)
     refresh = RefreshToken.for_user(user)
-    refresh["tam"] = method_claim(pol)
+    refresh["tam"] = method_claim(pol, method)
     refresh["tep"] = pol.token_epoch
     refresh["auth_time"] = int(auth_time or time.time())
     data["refresh"] = str(refresh)

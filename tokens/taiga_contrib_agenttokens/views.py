@@ -31,14 +31,27 @@ class _JwtOnly(APIView):
         return request.user
 
 
+def proof_mode(pol, claims):
+    """How this session proves "fresh": "idp" (fresh IdP login) or "local_mfa" (TOTP code).
+    IdP accounts with allow_local that signed in locally (tam=local_mfa) prove with TOTP."""
+    if pol is None:
+        return None
+    if pol.mode == UserAuthPolicy.MODE_LOCAL_MFA:
+        return "local_mfa"
+    if pol.mode == UserAuthPolicy.MODE_IDP:
+        return "local_mfa" if pol.allow_local and claims.get("tam") == "local_mfa" else "idp"
+    return None
+
+
 def assert_fresh_proof(request, user):
     """local_mfa: current TOTP code. idp: IdP login at most FRESH_AUTH_SECONDS ago (JWT claim
     auth_time, comes from the IdP's ID token). Everything else: not allowed."""
     pol = get_policy(user)
     claims = getattr(request.auth, "payload", {}) or {}
-    if pol is None or pol.mode not in (UserAuthPolicy.MODE_LOCAL_MFA, UserAuthPolicy.MODE_IDP):
+    mode = proof_mode(pol, claims)
+    if mode is None:
         raise exc.PermissionDenied(_("This account may not create tokens."))
-    if pol.mode == UserAuthPolicy.MODE_IDP:
+    if mode == "idp":
         age = time.time() - int(claims.get("auth_time") or 0)
         if not str(claims.get("tam", "")).startswith("idp:") or age > conf.get("FRESH_AUTH_SECONDS"):
             audit.record("token_create_denied", request=request, user=user, success=False, reason="not_fresh",
@@ -70,7 +83,7 @@ class TokenList(_JwtOnly):
         return response.Ok({
             "targets": [{"id": u.id, "username": u.username, "full_name": u.get_full_name()} for u in targets],
             "max_days": conf.get("AGENT_TOKEN_MAX_DAYS"),
-            "mode": getattr(get_policy(user), "mode", None),
+            "mode": proof_mode(get_policy(user), getattr(request.auth, "payload", {}) or {}),
             "idp": (lambda p: p.idp.slug if p and p.idp_id else None)(get_policy(user)),
             "tokens": [_serialize(t) for t in toks]})
 

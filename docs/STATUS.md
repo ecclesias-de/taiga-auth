@@ -69,6 +69,13 @@ Requested by Nelius: the login mask comes with authcore, and the other plugins h
 - **Verified in the lab (16.12.2026):** `make lab-test` → 108 unit tests + plugin matrix (8 subsets, authcore tests) + 20 E2E tests green. `make lab-test-matrix` → all 6 combinations green. Rollback with `TAIGA_AUTH_ENABLED=False` on back **and** front: Taiga's own login mask, UI login works (`e2e/tools/rollback_probe.py`).
 - Side fix: the E2E helper `ensure_twin` was not idempotent (it created duplicate twins on repeated runs). The twin admin list now shows the username, and `token_targets` is ordered by id.
 
+## Test system, i18n, SSO details ✔ (18./19.12.2026)
+- **Deployment:** GitHub Actions builds `ghcr.io/ecclesias-de/taiga-auth-{back,front}`; taiga-chart branch `taiga-auth` (values block `taigaAuth`, migrate hook with its own ConfigMap/Secret). First deployment on the test system: MFA + access tokens without SSO.
+- **From the test deployment:** system check `authcore.W011` (users without policy → run `authcore_rollout`); TOTP issuer names the instance.
+- **i18n:** German UI (front registry `R.t`/`taT`, formal "Sie" like Taiga) and backend messages (`.po/.mo` via `deploy/tools/i18n.py`), checks in CI.
+- **SSO details (requirements 19.12.2026):** `UserAuthPolicy.allow_local` (IdP accounts, default off, small "Sign in with password" link), existing accounts in IdP domains assigned automatically (IdP save, rollout), `IdentityProvider.username_prefix` + `preferred_username` for new accounts (`authcore.W012`), usernames of existing accounts unchanged, groups → phase 2 (OFFENE_FRAGEN #14–#17). Fix: pre-assigned accounts are now also linked without `allow_auto_provision`.
+- **Verified in the lab (19.12.2026):** 125 unit tests + plugin matrix + 20 E2E tests green; screenshots `docs/screenshots/` via `deploy/lab/bootstrap/screenshots.sh`.
+
 ## Reproducibility ✔ (15.12.2026)
 From scratch on the lab host: `make lab-down && make images && make lab-up && make lab-seed && make lab-test` → exit 0, **93 unit tests + 20 E2E tests passed** (about 25 min, mostly the Tine install).
 
@@ -97,4 +104,5 @@ From scratch on the lab host: `make lab-down && make images && make lab-up && ma
 ## Still open
 - Phase 2 tokens from Tine (`act`, RFC 8693): interfaces not prepared yet.
 - Decisions in `docs/OFFENE_FRAGEN.md` (in particular #9 first-time TOTP setup).
-- Nothing pushed or submitted upstream (needs approval).
+- Groups → project roles (phase 2, OFFENE_FRAGEN #16).
+- Pushes to GitHub only after approval.

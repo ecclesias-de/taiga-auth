@@ -19,3 +19,5 @@
 .taiga-auth-tokens label { display: flex; gap: .5rem; align-items: center; }
 .taiga-auth-newtoken { background: #ecfdf5; padding: .8rem; border-radius: 4px; margin: 1rem 0; }
 .taiga-auth-inactive { opacity: .5; }
+.taiga-auth-alt { font-size: .8rem; text-align: center; margin: .25rem 0 0; }
+.taiga-auth-alt a { color: #9ca3af; }

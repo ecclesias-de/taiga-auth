@@ -18,6 +18,11 @@ from . import throttle, tickets, totp
 LOCAL_MODES = (UserAuthPolicy.MODE_LOCAL_MFA, UserAuthPolicy.MODE_BREAKGLASS)
 
 
+def is_local(pol):
+    """Password + TOTP possible: local accounts and IdP accounts with allow_local."""
+    return bool(pol and (pol.mode in LOCAL_MODES or (pol.mode == UserAuthPolicy.MODE_IDP and pol.allow_local)))
+
+
 def _ticket(request, stages):
     try:
         return tickets.load(request.DATA.get("mfa_ticket"), request, stages=stages)
@@ -109,7 +114,7 @@ class _Authed(APIView):
         if not user or not user.is_authenticated:
             raise exc.NotAuthenticated()
         pol = get_policy(user)
-        if pol is None or pol.mode not in LOCAL_MODES:
+        if not is_local(pol):
             raise exc.PermissionDenied(_("Only available for local accounts."))
         return user
 
@@ -135,7 +140,8 @@ class Me(_Authed):
         return response.Ok({
             "mode": pol.mode if pol else None,
             "idp": pol.idp.label if pol and pol.idp_id else None,
-            "local": bool(pol and pol.mode in LOCAL_MODES),
+            "local": is_local(pol),
+            "allow_local": bool(pol and pol.allow_local),
             "enrolled": dev is not None,
             "device": {"name": dev.name, "confirmed_at": dev.confirmed_at} if dev else None,
             "recovery_codes_left": user.recovery_codes.filter(used_at__isnull=True).count(),

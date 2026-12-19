@@ -253,10 +253,11 @@ def test_other_sub_with_alice_email_gets_no_access(client, idp, fake):
 
 
 def test_local_account_never_taken_over_by_email(client, idp, fake):
+    """A local account that is NOT assigned to the IdP (here: created after the IdP was saved,
+    so the automatic assignment did not run) is never taken over via the email."""
     carla = f.UserFactory(email="carla@intern.test")
     set_policy(carla, "local_mfa")
-    idp.allow_auto_provision = True
-    idp.save()
+    IdentityProvider.objects.filter(pk=idp.pk).update(allow_auto_provision=True)  # no save signal
     fake.claims = {"sub": "s-carla", "email": "carla@intern.test"}
     assert callback(client, idp, start(client, idp, fake)) == {"oidc_error": "account_conflict"}
 
@@ -336,3 +337,61 @@ def test_tine_style_sub_header_accepted_other_unknown_headers_rejected(client, i
     q = start(client, idp, fake)
     with mock.patch.object(provider, "exchange_code", side_effect=with_header({"x-evil": "1"})):
         assert callback(client, idp, q) == {"oidc_error": "idp_error"}
+
+
+# --- existing accounts in IdP domains, usernames ----------------------------------------
+def test_saving_idp_assigns_existing_domain_accounts(client, idp, fake):
+    """Existing accounts whose email belongs to the IdP sign in via SSO (pre-assigned, linked at
+    the first login, keep their username). Breakglass/service and other domains stay."""
+    carla = f.UserFactory(username="carla.local", email="carla@intern.test")
+    set_policy(carla, "local_mfa")
+    bg = f.UserFactory(email="bg@intern.test")
+    set_policy(bg, "breakglass")
+    other = f.UserFactory(email="o@else.test")
+    set_policy(other, "local_mfa")
+    idp.save()
+    for u in (carla, bg, other):
+        u.auth_policy.refresh_from_db()
+    modes = {u.email: (u.auth_policy.mode, u.auth_policy.allow_local) for u in (carla, bg, other)}
+    assert modes == {"carla@intern.test": ("idp", False), "bg@intern.test": ("breakglass", False),
+                     "o@else.test": ("local_mfa", False)}
+    fake.claims = {"sub": "s-carla", "email": "carla@intern.test", "preferred_username": "cweiss"}
+    frag = callback(client, idp, start(client, idp, fake))
+    data = exchange(client, frag["oidc_code"]).json()
+    assert data["id"] == carla.id and data["username"] == "carla.local"  # username kept
+    assert ExternalIdentity.objects.get(idp=idp, sub="s-carla").user == carla
+
+
+def test_rollout_assigns_idp_by_domain(idp):
+    from django.core.management import call_command
+    a = f.UserFactory(email="a@intern.test")
+    b = f.UserFactory(email="b@else.test")
+    call_command("authcore_rollout")
+    a.refresh_from_db(), b.refresh_from_db()
+    assert (a.auth_policy.mode, a.auth_policy.idp) == ("idp", idp)
+    assert b.auth_policy.mode == "local_mfa"
+
+
+@pytest.mark.parametrize("prefix, claims, expected", [
+    ("partner-", {"preferred_username": "jdoe"}, "partner-jdoe"),
+    ("", {"preferred_username": "jdoe@intern.test"}, "jdoe"),
+    ("partner-", {"preferred_username": None}, "partner-new"),  # fallback: local part of the email
+])
+def test_new_account_username(client, idp, fake, prefix, claims, expected):
+    idp.username_prefix = prefix
+    idp.allow_auto_provision = True
+    idp.save()
+    fake.claims = {"sub": "s-new", "email": "new@intern.test", **claims}
+    frag = callback(client, idp, start(client, idp, fake))
+    assert exchange(client, frag["oidc_code"]).json()["username"] == expected
+
+
+def test_username_prefix_collision_gets_suffix(client, idp, fake):
+    f.UserFactory(username="partner-jdoe", email="x@else.test")
+    idp.username_prefix = "partner-"
+    idp.allow_auto_provision = True
+    idp.save()
+    fake.claims = {"sub": "s-j", "email": "jdoe@intern.test", "preferred_username": "jdoe"}
+    frag = callback(client, idp, start(client, idp, fake))
+    name = exchange(client, frag["oidc_code"]).json()["username"]
+    assert name.startswith("partner-jdoe-") and len(name) == len("partner-jdoe-") + 4

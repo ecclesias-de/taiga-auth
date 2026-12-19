@@ -215,10 +215,10 @@ def test_assign_idp_command():
     u1 = user_with_policy("local_mfa", email="u1@intern.test")
     u2 = user_with_policy("breakglass", email="u2@intern.test")
     u3 = user_with_policy("local_mfa", email="u3@freelancer.test")
-    call_command("authcore_assign_idp", domain="intern.test", idp="tine-a")  # dry-run
+    call_command("authcore_assign_idp", idp="tine-a")  # dry-run
     u1.auth_policy.refresh_from_db()
     assert u1.auth_policy.mode == "local_mfa"
-    call_command("authcore_assign_idp", domain="intern.test", idp="tine-a", apply=True)
+    call_command("authcore_assign_idp", idp="tine-a", apply=True)
     for u in (u1, u2, u3):
         u.auth_policy.refresh_from_db()
     assert (u1.auth_policy.mode, u2.auth_policy.mode, u3.auth_policy.mode) == ("idp", "breakglass", "local_mfa")

@@ -257,3 +257,48 @@ def test_error_message_in_german(client):
              HTTP_ACCEPT_LANGUAGE="de")
     assert r.status_code == 400
     assert "Ungültige Anmeldedaten." in json.dumps(r.json(), ensure_ascii=False)
+
+
+# --- IdP accounts: local login only with allow_local (per user, default off) ---------------
+def _idp_user():
+    idp = IdentityProvider(slug="tine-x", label="Tine X", issuer="http://tine-x.test", client_id="taiga",
+                           email_domains=["x-intern.test"])
+    idp.client_secret = "s"
+    idp.save()
+    u = f.UserFactory(email="ida@x-intern.test")
+    set_policy(u, UserAuthPolicy.MODE_IDP, idp)
+    return u, idp
+
+
+def test_idp_account_local_login_denied_by_default(client):
+    u, _ = _idp_user()
+    r = post(client, AUTH, {"type": "local_mfa", "username": u.email, "password": u.username})
+    assert r.status_code == 400 and "mfa_ticket" not in r.json()  # same answer as a wrong password
+    ev = AuthEvent.objects.filter(event="login_denied").latest("id")
+    assert ev.data["reason"] == "wrong_method"
+
+
+def test_idp_account_with_allow_local(client):
+    u, idp = _idp_user()
+    set_policy(u, UserAuthPolicy.MODE_IDP, idp, allow_local=True)
+    secret, body = enroll(client, u)
+    refresh = body["auth"]["refresh"]
+    assert RefreshToken(refresh)["tam"] == "local_mfa"
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {body['auth']['auth_token']}"}
+    assert client.get("/api/v1/users/me", **auth).status_code == 200
+    assert client.get("/api/v1/auth-ext/mfa/me", **auth).json()["local"] is True
+    # switching it off ends the local sessions (token epoch +1)
+    set_policy(u, UserAuthPolicy.MODE_IDP, idp, allow_local=False)
+    assert client.get("/api/v1/users/me", **auth).status_code == 401
+    r = post(client, AUTH, {"type": "local_mfa", "username": u.email, "password": u.username})
+    assert r.status_code == 400
+
+
+def test_allow_local_only_for_idp_mode():
+    from django.core.exceptions import ValidationError
+    u = local_user()
+    pol = u.auth_policy
+    pol.allow_local = True
+    with pytest.raises(ValidationError):
+        pol.full_clean()
+    assert set_policy(u, UserAuthPolicy.MODE_LOCAL_MFA, allow_local=True).allow_local is False

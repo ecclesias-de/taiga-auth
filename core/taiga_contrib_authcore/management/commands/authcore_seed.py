@@ -5,7 +5,7 @@
             "client_secret_env": "TINE_A_RP_SECRET", "email_domains": ["intern.test"],
             "mfa_policy": "trust_contract", "email_trusted": true, ...}],
   "policies": [{"username": "admin", "mode": "breakglass"},
-               {"username": "alice", "mode": "idp", "idp": "tine-a"}]
+               {"username": "alice", "mode": "idp", "idp": "tine-a", "allow_local": false}]
 }
 Client secrets ONLY from environment variables (client_secret_env), never in the file.
 """
@@ -19,7 +19,8 @@ from taiga_contrib_authcore.models import IdentityProvider
 from taiga_contrib_authcore.policy import set_policy
 
 IDP_FIELDS = ("label", "logo_url", "issuer", "client_id", "scopes", "email_domains", "mfa_policy",
-              "mfa_amr_any", "mfa_acr_values", "email_trusted", "allow_auto_provision", "enabled")
+              "mfa_amr_any", "mfa_acr_values", "email_trusted", "allow_auto_provision", "username_prefix",
+              "enabled")
 
 
 class Command(BaseCommand):
@@ -52,5 +53,5 @@ class Command(BaseCommand):
             except User.DoesNotExist:
                 raise CommandError(f"user {item['username']} does not exist")
             idp = IdentityProvider.objects.get(slug=item["idp"]) if item.get("idp") else None
-            set_policy(user, item["mode"], idp)
-            self.stdout.write(f"policy {user.username}: {item['mode']}")
+            set_policy(user, item["mode"], idp, allow_local=item.get("allow_local"))
+            self.stdout.write(f"policy {user.username}: {item['mode']}" + (" +local" if item.get("allow_local") else ""))

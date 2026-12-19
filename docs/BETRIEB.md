@@ -59,6 +59,19 @@ Readiness: the image runs `migrate` in the entrypoint. In addition, the deploy j
 3. Taiga: `python manage.py authcore_seed idps.json` (format see `deploy/lab/taiga/seed.json`; secrets only via `client_secret_env`), or Django admin → *Identity providers*.
    - IdP without `amr`/`email_verified` claims: `mfa_policy=trust_contract`, `email_trusted=True` (both shown in red in the admin). IdP with `amr`: `require_claim` with `mfa_amr_any=["otp","hwk","sms","mfa"]`, `email_trusted=False`.
    - `allow_auto_provision` only for the internal IdP. Partners only via invitation.
+   - `username_prefix` (e.g. `partner-`): usernames of new accounts are `<prefix><preferred_username>` (fallback: local part of the email). With several IdPs at most one without prefix (`authcore.W012`). Existing accounts keep their username.
+   - **Saving an IdP assigns the existing accounts of its email domains** (enabled IdP, oidcmulti installed): `local_mfa` accounts and accounts without policy → `idp` (pre-assigned, linked at the first SSO login). Not touched: `breakglass`, `service`, accounts of another IdP. Check beforehand with `manage.py authcore_assign_idp --idp <slug>` (dry-run).
+
+### Login policy per account
+
+| Mode | Login |
+|---|---|
+| `idp` | via the assigned IdP. **`allow_local`** (default off): additionally password + TOTP. The login mask still sends the user to the IdP; the local login is offered via the small "Sign in with password" link (shown for every address, the backend decides). Switching it off ends the local sessions. |
+| `local_mfa` | password + TOTP (accounts without an IdP, e.g. external email addresses) |
+| `breakglass` | password + TOTP, only from `TAIGA_AUTH_BREAKGLASS_NETWORKS` |
+| `service` | no interactive login, only access tokens (agent accounts) |
+
+Django admin → *User auth policies*, or `authcore_seed` (`{"username": …, "mode": "idp", "idp": "tine-a", "allow_local": true}`).
 
 ## 4. Rollout (one-time)
 
@@ -67,11 +80,11 @@ Readiness: the image runs `migrate` in the entrypoint. In addition, the deploy j
 2. Create IdPs: `manage.py authcore_seed idps.json`.
 3. Assign policies. **Required:** users without a policy cannot sign in (audit `login_denied`, reason `no_policy`; the login mask only says "Sign-in failed"). `manage.py check --tag security` warns with `authcore.W011` as long as active users have no policy (the chart's migrate job prints it).
    ```sh
-   manage.py authcore_rollout --breakglass admin1 admin2        # everyone without a policy -> local_mfa
-   manage.py authcore_assign_idp --domain metaways.de --idp tine-a          # dry-run
-   manage.py authcore_assign_idp --domain metaways.de --idp tine-a --apply  # internal users -> idp
+   manage.py authcore_rollout --dry-run
+   manage.py authcore_rollout --breakglass admin1 admin2   # IdP domain -> idp, others -> local_mfa
+   manage.py authcore_assign_idp --idp tine-a               # check: who would be assigned (dry-run)
    ```
-   Pre-assigned accounts are linked at the first Tine login (verified email + domain). This is the **only** case in which an existing account is linked via the email.
+   Pre-assigned accounts are linked at the first SSO login (verified email + IdP domain) and keep their username. This is the **only** case in which an existing account is linked via the email. Accounts that should also keep the password login: set `allow_local` afterwards.
 4. **Old tokens:** become invalid immediately. Every JWT must carry the claims `tam`/`tep`, which old tokens do not have. In addition, `authcore_rollout` denylists all `OutstandingToken`s (incomplete on its own, since Taiga does not record rotated refresh tokens). Built-in app tokens (`Authorization: Application …`) are switched off.
 5. Breakglass admins set up TOTP at their first login (from the breakglass network). After that the Django admin (`/admin/`) also only works with TOTP.
 6. Create twins for agent users: Django admin → *Agent twins* → add (owner), then add the twin to the projects by **email address** (`<user>+agent@<domain>`) with the role "Agent" (Taiga only accepts usernames of "contacts"). Alternative: `manage.py agenttokens_create_twin <owner> --project <slug>`.

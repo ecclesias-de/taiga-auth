@@ -50,6 +50,8 @@ def assert_can_issue(user, method, request, idp=None):
             if in_networks(client_ip(request), conf.get("BREAKGLASS_NETWORKS")):
                 return pol
             raise PolicyDenied("breakglass_network")
+        if pol.mode == UserAuthPolicy.MODE_IDP and pol.allow_local:
+            return pol  # IdP account with local login allowed (per user, default off)
         raise PolicyDenied("wrong_method")
     if method == METHOD_IDP:
         if pol.mode != UserAuthPolicy.MODE_IDP or idp is None or pol.idp_id != idp.pk:
@@ -60,11 +62,20 @@ def assert_can_issue(user, method, request, idp=None):
     raise PolicyDenied("unknown_method")
 
 
-def method_claim(pol) -> str:
-    """Value of the JWT claim `tam` that matches the user's current policy."""
+def method_claim(pol, method=None) -> str:
+    """Value of the JWT claim `tam`: how the user signed in, matching the current policy.
+    IdP accounts with allow_local that signed in locally get "local_mfa"."""
     if pol.mode == UserAuthPolicy.MODE_IDP:
+        if method == METHOD_LOCAL_MFA and pol.allow_local:
+            return METHOD_LOCAL_MFA
         return f"idp:{pol.idp.slug}"
     return pol.mode
+
+
+def claim_matches(pol, tam) -> bool:
+    if tam == method_claim(pol):
+        return True
+    return pol.mode == UserAuthPolicy.MODE_IDP and pol.allow_local and tam == METHOD_LOCAL_MFA
 
 
 def check_token_claims(user, claims, request=None):
@@ -77,11 +88,11 @@ def check_token_claims(user, claims, request=None):
         return "no_policy"
     if pol.mode == UserAuthPolicy.MODE_SERVICE:
         return "service_user"
-    if claims.get("tam") != method_claim(pol):
+    if not claim_matches(pol, claims.get("tam")):
         return "method_changed"
     if claims.get("tep") != pol.token_epoch:
         return "epoch_changed"
-    if pol.mode == UserAuthPolicy.MODE_IDP:
+    if pol.mode == UserAuthPolicy.MODE_IDP and str(claims.get("tam", "")).startswith("idp:"):
         if not pol.idp.enabled:
             return "idp_disabled"
         if not ExternalIdentity.objects.filter(idp_id=pol.idp_id, user_id=user.pk).exists():
@@ -93,22 +104,28 @@ def check_token_claims(user, claims, request=None):
 
 
 @transaction.atomic
-def set_policy(user, mode, idp=None, by=None, request=None):
-    """Sets/changes the policy. Every change invalidates all existing JWTs of the user."""
+def set_policy(user, mode, idp=None, by=None, request=None, allow_local=None):
+    """Sets/changes the policy. Every change invalidates all existing JWTs of the user.
+    allow_local: None = keep the current value (only meaningful for mode=idp, otherwise False)."""
     from . import audit
     pol, created = UserAuthPolicy.objects.select_for_update().get_or_create(
         user=user, defaults={"mode": mode, "idp": idp, "updated_by": by})
-    old = None if created else (pol.mode, pol.idp_id)
-    if not created and old == (mode, idp.pk if idp else None):
+    if mode != UserAuthPolicy.MODE_IDP:
+        allow_local = False
+    elif allow_local is None:
+        allow_local = pol.allow_local if not created else False
+    old = None if created else (pol.mode, pol.idp_id, pol.allow_local)
+    new = (mode, idp.pk if idp else None, bool(allow_local))
+    if not created and old == new:
         return pol
-    pol.mode, pol.idp, pol.updated_by, pol.updated_at = mode, idp, by, timezone.now()
+    pol.mode, pol.idp, pol.allow_local, pol.updated_by, pol.updated_at = mode, idp, bool(allow_local), by, timezone.now()
     if not created:
         pol.token_epoch += 1
     pol.full_clean()
     pol.save()
     audit.record("policy_changed", request=request, user=user,
-                 data_old=old and {"mode": old[0], "idp_id": old[1]},
-                 data_new={"mode": mode, "idp": idp.slug if idp else None},
+                 data_old=old and {"mode": old[0], "idp_id": old[1], "allow_local": old[2]},
+                 data_new={"mode": mode, "idp": idp.slug if idp else None, "allow_local": bool(allow_local)},
                  by=getattr(by, "username", None))
     return pol
 

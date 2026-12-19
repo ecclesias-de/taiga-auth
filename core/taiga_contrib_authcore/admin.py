@@ -66,8 +66,8 @@ class ExternalIdentityAdmin(admin.ModelAdmin):
 
 @admin.register(UserAuthPolicy)
 class UserAuthPolicyAdmin(admin.ModelAdmin):
-    list_display = ("user", "mode", "idp", "updated_by", "updated_at")
-    list_filter = ("mode", "idp")
+    list_display = ("user", "mode", "idp", "allow_local", "updated_by", "updated_at")
+    list_filter = ("mode", "idp", "allow_local")
     search_fields = ("user__username", "user__email")
     raw_id_fields = ("user",)
     readonly_fields = ("token_epoch", "updated_by", "updated_at")
@@ -75,7 +75,7 @@ class UserAuthPolicyAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         # every change goes through set_policy -> audit + token epoch +1
-        set_policy(obj.user, obj.mode, obj.idp, by=request.user, request=request)
+        set_policy(obj.user, obj.mode, obj.idp, by=request.user, request=request, allow_local=obj.allow_local)
 
     @admin.action(description="Invalidate all tokens of the selected users (log out)")
     def revoke_tokens(self, request, queryset):

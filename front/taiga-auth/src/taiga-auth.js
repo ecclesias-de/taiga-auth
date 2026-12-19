@@ -97,6 +97,7 @@
     "Email address": "E-Mail-Adresse",
     "Continue": "Weiter",
     "change": "ändern",
+    "Sign in with password": "Mit Passwort anmelden",
     "Please enter your email address.": "Bitte geben Sie Ihre E-Mail-Adresse ein.",
     "Something went wrong.": "Etwas ist schiefgelaufen.",
     [NO_METHOD]: "Für diese Adresse gibt es keine Anmeldemethode. Bitte wenden Sie sich an die Taiga-Administration.",
@@ -114,6 +115,7 @@
     <p class="taiga-auth-title">{{ taT('Sign in') }}</p>
     <input type="email" name="email" ng-model="vm.email" placeholder="{{ taT('Email address') }}" autocomplete="username" required autofocus>
     <button type="submit" class="btn-big taiga-auth-primary" ng-disabled="vm.busy">{{ taT('Continue') }}</button>
+    <p class="taiga-auth-alt" ng-if="vm.altPassword"><a href="" ng-click="vm.passwordLogin()">{{ taT('Sign in with password') }}</a></p>
   </form>
 `;
   const SHELL_END = `</div>`;
@@ -198,6 +200,14 @@
       vm.reset = () => {
         vm.step = "email"; vm.error = null; vm.busy = false;
         R.methods().forEach((name) => { const m = R._methods[name]; if (m.reset) m.reset(ctx); });
+      };
+
+      // Small link "Sign in with password" (IdP addresses are sent to the IdP; IdP accounts with
+      // allow_local sign in locally this way). Shown for every address: the backend decides.
+      vm.altPassword = !!R._methods.password && !invitationToken;
+      vm.passwordLogin = () => {
+        vm.error = null;
+        R._methods.password.start(ctx, { method: "password" });
       };
 
       vm.discover = () => {

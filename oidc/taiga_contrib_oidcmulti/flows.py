@@ -36,8 +36,13 @@ def verified_email(idp, claims):
     return email
 
 
-def _unique_username(email):
-    base = re.sub(r"[^a-zA-Z0-9_.-]", "", email.split("@")[0])[:200] or "user"
+def _unique_username(idp, claims, email):
+    """Username of a NEW account: <idp.username_prefix><preferred_username>, fallback: the local
+    part of the email. Existing accounts keep their username (assignment only via (idp, sub))."""
+    raw = claims.get("preferred_username") if isinstance(claims.get("preferred_username"), str) else ""
+    raw = raw.split("@")[0] if "@" in raw else raw  # some IdPs send the email as preferred_username
+    name = re.sub(r"[^a-zA-Z0-9_.-]", "", raw) or re.sub(r"[^a-zA-Z0-9_.-]", "", email.split("@")[0]) or "user"
+    base = (idp.username_prefix + name)[:200]
     User = get_user_model()
     name = base
     while User.objects.filter(username__iexact=name).exists():
@@ -61,7 +66,7 @@ def _link_or_create(idp, sub, email, claims):
             raise OidcError("account_conflict", f"user {existing.pk} exists with this email")
         ExternalIdentity.objects.create(idp=idp, sub=sub, user=existing, email_at_link=email)
         return existing, "linked"
-    user = User.objects.create(username=_unique_username(email), email=email, full_name=_full_name(claims, email),
+    user = User.objects.create(username=_unique_username(idp, claims, email), email=email, full_name=_full_name(claims, email),
                                verified_email=True, read_new_terms=True, accepted_terms=True)
     user.set_unusable_password()
     user.save(update_fields=["password"])
@@ -99,4 +104,9 @@ def resolve_user(idp, claims, invitation_token=""):
         email = verified_email(idp, claims)
         return _link_or_create(idp, sub, email, claims)
 
+    # without auto-provisioning: only accounts pre-assigned to this IdP are linked (no new accounts)
+    email = verified_email(idp, claims)
+    existing = get_user_model().objects.filter(email__iexact=email).first()
+    if existing is not None:
+        return _link_or_create(idp, sub, email, claims)  # links if pre-assigned, else account_conflict
     raise OidcError("no_account")

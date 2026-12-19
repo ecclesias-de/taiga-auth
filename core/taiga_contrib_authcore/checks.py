@@ -133,3 +133,21 @@ def check_users_without_policy(app_configs=None, **kwargs):
             hint="Run `manage.py authcore_rollout --dry-run`, then `manage.py authcore_rollout` "
                  "(docs/BETRIEB.md §4).", id="authcore.W011")]
     return []
+
+
+@checks.register(checks.Tags.security)
+def check_username_prefixes(app_configs=None, **kwargs):
+    """authcore.W012: with several IdPs, new accounts of different IdPs could get the same
+    username pattern (jdoe vs. jdoe-1a2b): at most one IdP should be without a prefix."""
+    from .models import IdentityProvider
+    try:
+        without = list(IdentityProvider.objects.filter(enabled=True, username_prefix="")
+                       .values_list("slug", flat=True))
+    except Exception:  # no database / not migrated yet
+        return []
+    if len(without) > 1:
+        return [checks.Warning(
+            f"{len(without)} enabled IdPs without username prefix: {', '.join(without)}",
+            hint="Set IdentityProvider.username_prefix (e.g. 'partner-') for all but at most one IdP.",
+            id="authcore.W012")]
+    return []

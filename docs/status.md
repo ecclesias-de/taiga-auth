@@ -1,7 +1,7 @@
 # Status
 
 ## Milestone 1 – Checking the findings ✔ (15.12.2026)
-Result in `docs/BEFUNDE.md`. Key corrections to the concept:
+Result in `docs/findings.md`. Key corrections to the concept:
 - The settings key is `SIMPLE_JWT`. `refresh` checks neither user nor policy itself, so the middleware has to.
 - No auth-plugin slot in `invitation-register-form`, so the plugin must hide it itself.
 - Rollout: denylist all refresh tokens instead of emptying the table.
@@ -15,7 +15,7 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
   - Crash cause: host `nofile`=2^30 → Erlang/RabbitMQ allocated GBs. Fix: `ulimits.nofile` + `mem_limit` for every service.
   - Tine install needs >640 MB peak (limit 1.5 GB). Steady state is about 160 MB.
   - Tine JSON-RPC: `SSO.searchRelyingPartys` (sic), there is no `searchRelyingParties`. `client_id` = RP `name`. Token endpoint: `client_secret_basic` (no `client_secret_post`; `private_key_jwt` advertised, untested).
-  - The Tine login page pre-fills `TINE20_LOGIN_USERNAME/PASSWORD` (variables for the auto-install). Do not set them in production (→ BETRIEB.md).
+  - The Tine login page pre-fills `TINE20_LOGIN_USERNAME/PASSWORD` (variables for the auto-install). Do not set them in production (→ operations.md).
   - `mcr.microsoft.com` and the Playwright browser CDN are not reachable, so the e2e image uses python-slim + Debian chromium (`executable_path`).
 
 ## Milestone 3 – authcore ✔ (15.12.2026)
@@ -45,7 +45,7 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Frontend: email → discover → redirect, return via `#oidc_code`. Pitfalls in Taiga's routing: a hash-only change via `$location` reloads the page (aborts the exchange) → hash only cleared together with the path change. Taiga's `tg-login` reacts to every submit in the container → `stopPropagation`. Errors are also shown inline.
 - E2E infrastructure: browser blocks everything outside `*.test` (the mock IdP otherwise loads CDN assets), per run a fresh partner user in Tine B via JSON-RPC, old invitation mails are deleted.
 - Tests: `make lab-unit` 74 passed (incl. #8–#11, #2 at unit level, key rotation, invalid tokens, takeover attempts). E2E #1, #2, #8, #9, #10, #11, #17 + everything before: **14 passed**, stable in two runs.
-- #17 is documented as Phase-1 behavior (OFFENE_FRAGEN #3).
+- #17 is documented as Phase-1 behavior (open questions #3).
 
 ## Milestone 6 – agenttokens ✔ (15.12.2026)
 - Package `tokens/taiga_contrib_agenttokens`: `AccessToken` (format `tgat_<prefix8>_<secret 256 bit>`, only SHA-256 stored, constant-time comparison, expiry mandatory ≤ 90 days, scopes `read`/`write`, optional `allowed_paths` (only narrow the allowlist) and `allowed_project_ids` (best effort)), `AgentTwin`.
@@ -54,16 +54,15 @@ Result in `docs/BEFUNDE.md`. Key corrections to the concept:
 - Twins: Django admin "Agent twin → add" (owner) creates "First Last (Agent)" with mode=service and an unusable password. Membership through Taiga's normal member management (role "Agent", **by email address** of the twin – Taiga only accepts usernames for "contacts"). Command `agenttokens_create_twin`.
 - Frontend: userSettings "Access tokens".
 - Tests: `make lab-unit` **90 passed**. E2E #12, #13 (history shows "Alice Intern (Agent)"), #14 (revoked via UI → 401; expiry in the unit test), #15 (breakglass; idp-stale and TOTP in the unit test), #16 → full suite **20 passed**, stable in two runs.
-- **Not done:** Phase 2 (accepting Tine JWT access tokens with `act`) – according to the concept, only once Tine delivers token exchange; the interfaces are not prepared yet.
 
 ## Milestone 8 – Operations docs ✔ (15.12.2026)
-- `docs/BETRIEB.md`: images, environment/secrets, IdP registration, rollout (incl. `authcore_assign_idp` for pre-assigning internal users), running it (audit, admin actions, key rotation), rollback (tested in the lab), Taiga upgrades.
-- `docs/UPSTREAM.md`: small core PR (allowed login types, `pre_token_issue`/claims hook, refresh hook), findings B1–B8 (incl. refresh without user check, rotated refresh tokens not in `OutstandingToken`, ineffective `ATOMIC_REQUESTS`, plugin slot inside the form). Nothing submitted.
+- `docs/operations.md`: images, environment/secrets, IdP registration, rollout (incl. `authcore_assign_idp` for pre-assigning internal users), running it (audit, admin actions, key rotation), rollback (tested in the lab), Taiga upgrades.
+- `docs/upstream.md`: small core PR (allowed login types, `pre_token_issue`/claims hook, refresh hook), findings B1–B8 (incl. refresh without user check, rotated refresh tokens not in `OutstandingToken`, ineffective `ATOMIC_REQUESTS`, plugin slot inside the form). Nothing submitted.
 - New commands: `authcore_assign_idp`, `authcore_rotate_keys`, `authcore_cleanup` (+ tests, 93 unit tests).
 
 ## Modular plugins ✔ (16.12.2026)
 Requested by Nelius: the login mask comes with authcore, and the other plugins hook into it, so each plugin can be used on its own.
-- **Backend:** `taiga_contrib_authcore.registry` (resolvers). `core/discover`, `core/invitation/<token>` and `core/methods` are in authcore. `oidc/discover` is gone: `oidcmulti` registers `idp`, `mfa` registers `password` (fallback, no enumeration). Without a method plugin: `{"method": "none"}` + system check `authcore.W010`. Without `mfa`: the Django admin login is refused (OFFENE_FRAGEN #12), and creating tokens for local accounts gives 403.
+- **Backend:** `taiga_contrib_authcore.registry` (resolvers). `core/discover`, `core/invitation/<token>` and `core/methods` are in authcore. `oidc/discover` is gone: `oidcmulti` registers `idp`, `mfa` registers `password` (fallback, no enumeration). Without a method plugin: `{"method": "none"}` + system check `authcore.W010`. Without `mfa`: the Django admin login is refused (open questions #12), and creating tokens for local accounts gives 403.
 - **Frontend:** four packs `taiga-auth` (mask + registry `window.taigaAuth`, plugin queue `window.taigaAuthPlugins`, load order irrelevant), `taiga-auth-mfa`, `taiga-auth-oidc` (also capability `reauth`), `taiga-auth-tokens`. The front image picks the packs at start from `TAIGA_AUTH_PLUGINS`/`TAIGA_AUTH_ENABLED`.
 - **Tests:** `test_registry.py`, `test_plugin_matrix.py` (unit, runs for all 8 subsets in `make lab-unit`), `test_09_plugin_matrix.py` (E2E, `make lab-test-matrix`, 6 combinations including core only).
 - **Verified in the lab (16.12.2026):** `make lab-test` → 108 unit tests + plugin matrix (8 subsets, authcore tests) + 20 E2E tests green. `make lab-test-matrix` → all 6 combinations green. Rollback with `TAIGA_AUTH_ENABLED=False` on back **and** front: Taiga's own login mask, UI login works (`e2e/tools/rollback_probe.py`).
@@ -73,8 +72,16 @@ Requested by Nelius: the login mask comes with authcore, and the other plugins h
 - **Deployment:** GitHub Actions builds `ghcr.io/ecclesias-de/taiga-auth-{back,front}`; taiga-chart branch `taiga-auth` (values block `taigaAuth`, migrate hook with its own ConfigMap/Secret). First deployment on the test system: MFA + access tokens without SSO.
 - **From the test deployment:** system check `authcore.W011` (users without policy → run `authcore_rollout`); TOTP issuer names the instance.
 - **i18n:** German UI (front registry `R.t`/`taT`, formal "Sie" like Taiga) and backend messages (`.po/.mo` via `deploy/tools/i18n.py`), checks in CI.
-- **SSO details (requirements 19.12.2026):** `UserAuthPolicy.allow_local` (IdP accounts, default off, small "Sign in with password" link), existing accounts in IdP domains assigned automatically (IdP save, rollout), `IdentityProvider.username_prefix` + `preferred_username` for new accounts (`authcore.W012`), usernames of existing accounts unchanged, groups → phase 2 (OFFENE_FRAGEN #14–#17). Fix: pre-assigned accounts are now also linked without `allow_auto_provision`.
+- **SSO details (requirements 19.12.2026):** `UserAuthPolicy.allow_local` (IdP accounts, default off, small "Sign in with password" link), existing accounts in IdP domains assigned automatically (IdP save, rollout), `IdentityProvider.username_prefix` + `preferred_username` for new accounts (`authcore.W012`), usernames of existing accounts unchanged, groups → phase 2 (open questions #14–#17). Fix: pre-assigned accounts are now also linked without `allow_auto_provision`.
 - **Verified in the lab (19.12.2026):** 125 unit tests + plugin matrix + 20 E2E tests green; screenshots `docs/screenshots/` via `deploy/lab/bootstrap/screenshots.sh`.
+
+## Agents ✔ (19.12.2026)
+- Agents as accounts per person (`AgentTwin` with name, gateway identifier, mail setting), created by the person on the tokens page; agent role per project (`ProjectAgentSettings`), automatic memberships, subset rule (suspended), exclusions by project admins (`TwinProjectState`), avatar with robot badge, name follows the person.
+- Tokens belong to the person and act as the person and/or one agent (`X-Taiga-Actor`); agent requests only from `TAIGA_AUTH_AGENT_NETWORKS`, human token requests optionally from `TAIGA_AUTH_TOKEN_NETWORKS`.
+- Mode B: exchanged IdP access tokens with `act` (`ExchangedTokenAuthentication`), agent via `act.sub` (auto-created).
+- History marker `user.taiga_auth` (actor, via, session, model), audit `agent_request`.
+- Project admin page "Agents" (front admin plugin), German translations, docs rewritten in English (`docs/agents.md` etc.).
+- Migration in three steps (PostgreSQL refuses ALTER TABLE after row updates in one transaction); tokens of existing twins move to their owners.
 
 ## Reproducibility ✔ (15.12.2026)
 From scratch on the lab host: `make lab-down && make images && make lab-up && make lab-seed && make lab-test` → exit 0, **93 unit tests + 20 E2E tests passed** (about 25 min, mostly the Tine install).
@@ -98,11 +105,10 @@ From scratch on the lab host: `make lab-down && make images && make lab-up && ma
 | 14 | ✔ (revoked) | ✔ (expired + revoked) | |
 | 15 | ✔ (breakglass) | ✔ (idp stale, TOTP) | the IdP case needs artificially aged `auth_time` → unit |
 | 16 | ✔ | ✔ | |
-| 17 | ✔ | (core: deactivation → epoch) | Phase 1 documented, OFFENE_FRAGEN #3 |
+| 17 | ✔ | (core: deactivation → epoch) | Phase 1 documented, open questions #3 |
 | 18 | ✔ | ✔ | |
 
 ## Still open
-- Phase 2 tokens from Tine (`act`, RFC 8693): interfaces not prepared yet.
-- Decisions in `docs/OFFENE_FRAGEN.md` (in particular #9 first-time TOTP setup).
-- Groups → project roles (phase 2, OFFENE_FRAGEN #16).
+- Decisions in `docs/open-questions.md` (in particular #9 first-time TOTP setup).
+- Groups → project roles (phase 2, open questions #16).
 - Pushes to GitHub only after approval.

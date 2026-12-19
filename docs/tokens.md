@@ -1,0 +1,46 @@
+# Access tokens
+
+Plugin `agenttokens` (backend `taiga_contrib_agenttokens`, front `taiga-auth-tokens`, settings page "Access tokens"). Tokens for scripts, integrations and agents, e.g. taiga-mcp. Agents with their own accounts: [agents.md](agents.md).
+
+![Access tokens](screenshots/04-access-tokens.png)
+
+## Tokens
+
+- Format `tgat_<prefix>_<secret>` (256-bit secret). Only a SHA-256 hash is stored; the plaintext is shown once.
+- Every token belongs to the person who created it and acts with that person's rights in Taiga, unless it acts as one of the person's [agents](agents.md).
+- Permission `read` (GET/HEAD/OPTIONS) or `read` + `write`.
+- Expiry required: at most `TAIGA_AUTH_TOKEN_MAX_DAYS` (90), tokens that may act as an agent at most `TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS` (30).
+- Revocable in the UI and in the Django admin; last use (time, IP) is shown.
+- Optional via the API: `allowed_paths` (narrows the paths further), `allowed_project_ids` (best effort; detail URLs cannot be checked without loading objects, the real boundary is Taiga's membership).
+
+```sh
+curl -H "Authorization: Bearer tgat_…" https://taiga.example.org/api/v1/userstories?project=1
+```
+
+## Creating a token needs a fresh proof
+
+- local accounts: the current TOTP code,
+- IdP accounts: an IdP login from the last 10 minutes (button "Sign in again with company login", `prompt=login&max_age=0`; the IdP must honor it and send the real `auth_time`),
+- breakglass and agent accounts: no tokens.
+
+## What tokens may do
+
+Allowed paths (`rules.py`): user stories, tasks, their history/comments and attachments, projects, statuses, custom attributes, milestones, search and resolver (the last ones read-only). Always locked, also with `allowed_paths`: `/users`, `/memberships`, `/roles`, `/auth*`, the token and agent endpoints, invitations, applications, webhooks, importer/exporter, `/admin`.
+
+## Networks
+
+`TAIGA_AUTH_TOKEN_NETWORKS` (optional) restricts requests that act as the person to these networks, e.g. office and CI. Agent requests are always restricted to `TAIGA_AUTH_AGENT_NETWORKS` ([agents](agents.md)).
+
+## Audit
+
+`token_created`, `token_revoked`, `token_used` (at most hourly per token), `token_denied` (wrong network, unknown agent, invalid exchanged token), `agent_request` (every write as or via an agent).
+
+## API
+
+Under `/api/v1/auth-ext/tokens/`, only with a Taiga login (not with tokens):
+
+| | |
+|---|---|
+| `GET /` | own tokens, own agents, limits, proof mode |
+| `POST /` | `{name, scopes, expires_in_days, act_as: human\|agent\|both, twin_id \| new_twin_name, default_actor, totp_code}` → token incl. plaintext |
+| `POST /<id>/revoke` | revoke |

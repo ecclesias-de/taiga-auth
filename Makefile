@@ -1,4 +1,4 @@
-# taiga-auth: lab targets (see docs/STATUS.md, deploy/lab/)
+# taiga-auth: lab targets (see docs/status.md, deploy/lab/)
 LAB := cd deploy/lab && docker compose --env-file .env.lab
 
 .PHONY: images lab-reload lab-up lab-seed lab-test lab-test-matrix lab-unit lab-down lab-ps

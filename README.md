@@ -1,95 +1,69 @@
 # taiga-auth
 
-Authentication plugins for [Taiga](https://taiga.io) 6: sign in via OpenID Connect identity providers (e.g. [tine](https://www.tine-groupware.de)), local accounts with TOTP two-factor authentication, and scoped, revocable access tokens for scripts, integrations and agents. No patches to the Taiga core.
+Authentication plugins for [Taiga](https://taiga.io) 6, without patches to the Taiga core:
 
-The plugins `mfa`, `oidcmulti` and `agenttokens` can be combined freely on top of `authcore` (`TAIGA_AUTH_PLUGINS`, same variable for backend and frontend). The UI is available in English and German (follows the Taiga user language).
+- **Single sign-on** with several OpenID Connect identity providers (e.g. [tine](https://www.tine-groupware.de))
+- **Local accounts with TOTP** two-factor authentication
+- **Access tokens** for scripts, integrations and agents
+- **Agents**: separate accounts per person for AI agents, never more rights than their person, visible in Taiga's history
 
-## Features
+English and German UI (follows the Taiga user language). Docker images on ghcr.io, Helm values in the [taiga-chart](https://github.com/ecclesias-de/taiga-chart).
 
-### Single sign-on with several identity providers
+## Single sign-on
 
-The login starts with the email address. If its domain belongs to an identity provider, Taiga sends the user there; everybody else signs in with password and TOTP. Existing accounts in an IdP's domains are switched to SSO automatically and keep their username.
+The login starts with the email address; its domain decides whether Taiga sends the user to an identity provider or asks for password and TOTP. Several IdPs at once, PKCE, MFA check per IdP, accounts assigned via the IdP's `sub`. Existing accounts in an IdP's domains switch to SSO automatically and keep their username. → [docs/sso.md](docs/sso.md)
 
-| Email first | Login at the IdP (here: tine) | Back in Taiga |
+| Email first | Login at the IdP | Back in Taiga |
 |---|---|---|
 | ![Email step](docs/screenshots/01-login-email.png) | ![IdP login](docs/screenshots/02-sso-idp-login.png) | ![Signed in](docs/screenshots/03-sso-signed-in.png) |
 
-- several IdPs at once, each with its email domains (home-realm discovery), PKCE, key rotation
-- MFA check per IdP (`amr`/`acr` in the ID token, or contractually assured)
-- accounts are assigned via the IdP's `sub`, never via the username; the email is used only for the first link (verified, IdP domain)
-- new accounts (auto-provisioning or invitation) get `<prefix><preferred_username>`; the prefix is set per IdP (e.g. `partner-`)
-- local login for IdP accounts only if allowed per user (default off); it is offered via the small *Sign in with password* link, the email step still sends to the IdP
+## Local accounts with TOTP
 
-| Password link (IdP account with local login allowed) | IdP settings (username prefix) | Login policy per user |
+Password plus TOTP (RFC 6238), setup at the first login, recovery codes, lockout. Registration only via project invitation; the Django admin only with TOTP and from configured networks. → [docs/mfa.md](docs/mfa.md)
+
+| TOTP setup | Recovery codes |
+|---|---|
+| ![TOTP setup](docs/screenshots/06-totp-setup.png) | ![Recovery codes](docs/screenshots/07-recovery-codes.png) |
+
+## Access tokens and agents
+
+Scoped, expiring, revocable `tgat_…` tokens; creating one needs a fresh TOTP code or IdP login. A token acts as its person or as one of the person's agents (`X-Taiga-Actor: human | agent`). Agents join their person's projects automatically with the project's agent role, project admins restrict them via that role, and agent requests are only accepted from the agent gateway. Short-lived tokens from an IdP's token exchange (RFC 8693, `act` claim) are supported as well. → [docs/tokens.md](docs/tokens.md), [docs/agents.md](docs/agents.md)
+
+| Access tokens and agents | Agent in the history | Project admin: agents |
 |---|---|---|
-| ![Password link](docs/screenshots/10-password-link.png) | ![IdP admin](docs/screenshots/12-admin-idp.png) | ![Policy admin](docs/screenshots/13-admin-policy.png) |
+| ![Access tokens](docs/screenshots/04-access-tokens.png) | ![Agent history](docs/screenshots/14-agent-history.png) | ![Project agents](docs/screenshots/15-project-agents.png) |
 
-### Local accounts with two-factor authentication
+## Installation
 
-| Password | TOTP setup at the first login | Recovery codes |
-|---|---|---|
-| ![Password](docs/screenshots/05-login-password.png) | ![TOTP setup](docs/screenshots/06-totp-setup.png) | ![Recovery codes](docs/screenshots/07-recovery-codes.png) |
-
-| Later logins | Settings: Security |
+| Image | |
 |---|---|
-| ![TOTP code](docs/screenshots/08-login-totp.png) | ![Security settings](docs/screenshots/09-security-settings.png) |
+| `ghcr.io/ecclesias-de/taiga-auth-back` | taiga-back + taiga-async with the plugins |
+| `ghcr.io/ecclesias-de/taiga-auth-front` | taiga-front with the plugins |
 
-- TOTP (RFC 6238) with replay protection, 10 one-time recovery codes, lockout with backoff
-- the authenticator app shows the instance (`Taiga (<domain>)`)
-- registration only via project invitation; Taiga's own login and public registration are disabled
-- Django admin only with TOTP and only from configured networks
+Tags `main`, `sha-<commit>`, `X.Y.Z`. Configuration via `TAIGA_AUTH_*` environment variables (taiga-chart: `taigaAuth` values), rollout and rollback: [docs/operations.md](docs/operations.md).
 
-### Access tokens
+The plugins `mfa`, `oidcmulti` and `agenttokens` can be combined freely on top of `authcore` (`TAIGA_AUTH_PLUGINS`, same value for back and front).
 
-![Access tokens](docs/screenshots/04-access-tokens.png)
-
-- `tgat_…` tokens for the Taiga API: read or read/write, expiry, revocation, last use
-- for yourself or for your agent accounts ("Your Name (Agent)"), so the history shows what an agent did
-- creating a token needs a fresh proof (TOTP code, or an IdP login from the last 10 minutes)
-- `/users`, token and admin endpoints are locked for tokens
-
-### German
-
-![German login](docs/screenshots/11-de-login.png)
-
-## Packages
-
-| Package | Contents |
+| Package | |
 |---|---|
-| `core/` – `taiga_contrib_authcore` | login policy (`UserAuthPolicy`), `AuthPolicyMiddleware`, policy-aware JWT auth, `IdentityProvider`/`ExternalIdentity`, login method registry (`core/discover`), audit, admin, commands |
-| `mfa/` – `taiga_contrib_mfa` | login type `local_mfa` (password + TOTP), recovery codes, lockout, invitation registration, admin login with TOTP |
-| `oidc/` – `taiga_contrib_oidcmulti` | OIDC with several IdPs (code + PKCE), assignment via `(issuer, sub)`, MFA claim check, automatic assignment of existing accounts |
-| `tokens/` – `taiga_contrib_agenttokens` | `tgat_…` tokens (scopes, paths, expiry, revocation), agent accounts |
-| `front/taiga-auth/` | front core: login mask, registry for the method plugins, translations (always required) |
-| `front/taiga-auth-mfa/`, `-oidc/`, `-tokens/` | front plugins: method "password" + "Security", method "idp", "Access tokens" |
-| `deploy/` | Dockerfiles, lab (`deploy/lab`), tools |
+| `core/` `taiga_contrib_authcore` | login policy per account, middleware, policy-aware JWT, identity providers, audit, admin, commands |
+| `mfa/` `taiga_contrib_mfa` | password + TOTP, recovery codes, lockout, invitation registration, admin login with TOTP |
+| `oidc/` `taiga_contrib_oidcmulti` | OIDC with several IdPs |
+| `tokens/` `taiga_contrib_agenttokens` | access tokens, agents, exchanged IdP tokens |
+| `front/` | front plugins `taiga-auth` (login mask, always on), `-mfa`, `-oidc`, `-tokens` |
 
-## Images
-
-CI (`.github/workflows/ci.yml`) builds both images, runs the unit tests (including every plugin combination), the translation checks and the Django system checks, and publishes on `main` and on version tags:
-
-| Image | Tags |
-|---|---|
-| `ghcr.io/ecclesias-de/taiga-auth-back` (taiga-back + taiga-async) | `main`, `sha-<commit>`, `X.Y.Z` (tag `vX.Y.Z`) |
-| `ghcr.io/ecclesias-de/taiga-auth-front` | same |
-
-Upstream versions: `deploy/versions.env`. Kubernetes: the [taiga-chart](https://github.com/ecclesias-de/taiga-chart) has a `taigaAuth` values block; operations guide in `docs/BETRIEB.md`.
-
-## Lab
+## Development
 
 ```sh
 make images           # taiga-back from a pinned commit + plugins, taiga-front + plugins
-make lab-up           # Taiga, two tine instances, mock IdP, Mailpit (staged start)
-make lab-seed         # tine users/RP, Taiga admin/IdPs/project
-make lab-test         # pytest (plugins, incl. plugin matrix) + Playwright E2E
+make lab-up lab-seed  # Taiga, two tine instances, mock IdP, Mailpit
+make lab-test         # unit tests (incl. every plugin combination) + Playwright E2E
 make lab-test-matrix  # E2E for every plugin combination
-./deploy/lab/bootstrap/screenshots.sh   # regenerate docs/screenshots
-make lab-down         # everything including volumes
 ```
 
-Docs: `docs/BETRIEB.md` (Kubernetes, rollout, rollback), `docs/OFFENE_FRAGEN.md` (open decisions), `docs/STATUS.md`, `docs/BEFUNDE.md`, `docs/UPSTREAM.md`.
+CI (GitHub Actions) builds the images, runs the unit tests, translation and system checks, and publishes the images. More: [open questions and decisions](docs/open-questions.md), [status](docs/status.md), [findings](docs/findings.md), [upstream proposals](docs/upstream.md).
 
-License: MPL-2.0 (`LICENSE`), like Taiga.
+License: MPL-2.0, like Taiga.
 
 <img src="https://erzbistum-hamburg.de/_layout/EBHH_Logo_hoch.png" alt="erzbistum-hamburg logo" width="200"/></br>
 Mit freundlicher Unterstützung vom Erzbistum Hamburg

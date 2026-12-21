@@ -1,12 +1,15 @@
 # taiga-auth: lab targets (see docs/status.md, deploy/lab/)
 LAB := cd deploy/lab && docker compose --env-file .env.lab
 
-.PHONY: images lab-reload lab-up lab-seed lab-test lab-test-matrix lab-unit lab-down lab-ps
+.PHONY: images lab-env lab-reload lab-up lab-seed lab-test lab-test-matrix lab-unit lab-down lab-ps
 
 images:            ## build Taiga base image (pinned commit) and plugin images
 	./deploy/build-images.sh
 
-lab-up:            ## start in stages (Taiga, then Tine A, then Tine B), so memory peaks don't stack up
+lab-env:           ## create deploy/lab/.env.lab with random values (once; not in the repo)
+	./deploy/lab/bootstrap/env.sh
+
+lab-up: lab-env    ## start in stages (Taiga, then Tine A, then Tine B), so memory peaks don't stack up
 	$(LAB) up -d taiga-gateway taiga-async mailpit mock-idp
 	./deploy/lab/bootstrap/wait-taiga.sh
 	$(LAB) up -d tine-a-web

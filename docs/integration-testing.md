@@ -18,7 +18,7 @@ make lab-down        # stop and delete everything
 | `http://tine-b.test` | tine B, IdP for `partner.test` (user `bob`) |
 | `mailpit` | mails |
 
-Passwords and secrets are lab dummies in `deploy/lab/.env.lab`. The hosts exist only in the Docker network `taiga-auth-lab`, so run the client in a container in this network. Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`, which is `172.16.0.0/12` (the Docker networks) in the lab.
+Passwords and secrets are in `deploy/lab/.env.lab`, created with random values at the first `make lab-up` (from `.env.lab.example`, not in the repo). The hosts exist only in the Docker network `taiga-auth-lab`, so run the client in a container in this network. Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`, which is `172.16.0.0/12` (the Docker networks) in the lab.
 
 ## Agent with a token
 

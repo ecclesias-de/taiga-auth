@@ -3,5 +3,6 @@ __pycache__/
 *.pyc
 .env
 deploy/lab/.env.local
+deploy/lab/.env.lab
 deploy/lab/e2e/results/
 node_modules/

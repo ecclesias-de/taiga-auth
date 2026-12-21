@@ -6,6 +6,7 @@
 - **Tokens that may act as an agent act as the agent without `X-Taiga-Actor` header**, also if they may act as the person ("Me or an agent"). The default can no longer be chosen; `default_actor` in `POST /api/v1/auth-ext/tokens/` is ignored. Migration `agenttokens 0005` switches existing tokens with default "human" to "agent". Clients that relied on acting as the person without header must send `X-Taiga-Actor: human`.
 
 ### Added
+- Lab secrets are no longer in the repo: `make lab-up` creates `deploy/lab/.env.lab` from `deploy/lab/.env.lab.example` with random values (`make lab-env`).
 - Info button with a help text next to "Acts as" on the access tokens page.
 - `deploy/lab/bootstrap/agent-token.sh` and `docs/integration-testing.md`: agent tokens for integration tests against the lab.
 - Docs: an agent stands for a kind of agent, operating rules, facts for MCP servers (assignment, admin permissions).

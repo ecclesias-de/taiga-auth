@@ -115,3 +115,6 @@ msgstr "Agenten-Anfragen müssen hier JSON senden."
 
 msgid "Agents may not move items to another project."
 msgstr "Agenten dürfen Einträge nicht in ein anderes Projekt verschieben."
+
+msgid "Agents never get administrative permissions; choose a role without them."
+msgstr "Agenten bekommen nie Administrationsrechte; wählen Sie eine Rolle ohne solche Rechte."

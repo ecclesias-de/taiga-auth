@@ -133,7 +133,7 @@
       </tr>
     </table>
     <p ng-if="!pa.data.twins.length">{{ taT('No agents yet.') }}</p>
-    <p class="taiga-auth-hint">{{ taT('suspended: the agent role allows more than the role of its person; the agent comes back once that is no longer the case.') }}</p>
+    <p class="taiga-auth-hint">{{ taT('suspended: the agent role allows more than the role of its person, or contains administrative permissions; the agent comes back once that is no longer the case.') }}</p>
   </div>
 </section>`;
 
@@ -215,8 +215,8 @@
     "Role": "Rolle",
     "State": "Status",
     "Add again": "Wieder aufnehmen",
-    "suspended: the agent role allows more than the role of its person; the agent comes back once that is no longer the case.":
-      "ausgesetzt: Die Agentenrolle darf mehr als die Rolle seiner Person; der Agent kommt zurück, sobald das nicht mehr so ist.",
+    "suspended: the agent role allows more than the role of its person, or contains administrative permissions; the agent comes back once that is no longer the case.":
+      "ausgesetzt: Die Agentenrolle darf mehr als die Rolle seiner Person oder enthält Administrationsrechte; der Agent kommt zurück, sobald das nicht mehr so ist.",
   };
   (window.taigaAuthPlugins = window.taigaAuthPlugins || []).push((R) => R.translations("de", DE));
 

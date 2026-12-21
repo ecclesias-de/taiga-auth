@@ -266,6 +266,8 @@ class ProjectAgents(_JwtOnly):
         role = project.roles.filter(pk=request.DATA.get("default_role_id") or 0).first()
         if role is None:
             raise exc.WrongArguments(_("Unknown role."))
+        if agents.has_admin_permissions(role):
+            raise exc.WrongArguments(_("Agents never get administrative permissions; choose a role without them."))
         ProjectAgentSettings.objects.update_or_create(project=project, defaults={"default_role": role})
         audit.record("agent_default_role", request=request, user=user, project=project.slug, role=role.name)
         agents.sync_project(project)

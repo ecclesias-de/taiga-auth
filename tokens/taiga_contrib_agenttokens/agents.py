@@ -151,8 +151,22 @@ def owner_perms(membership):
                   is_superuser=membership.user.is_superuser)
 
 
+def admin_permissions():
+    """Taiga's administrative project permissions (only via is_admin in Taiga's UI, but its role API
+    accepts them in any role)."""
+    from taiga.permissions.choices import ADMINS_PERMISSIONS
+    return {p for p, _label in ADMINS_PERMISSIONS}
+
+
+def has_admin_permissions(role):
+    return bool(role is not None and set(role.permissions or []) & admin_permissions())
+
+
 def role_fits(project, role, owner_membership):
-    """Subset rule: twin with `role` (never admin) may not do more than the owner's membership."""
+    """Twin with `role` (never is_admin): no administrative permission in the role (decided 2026-12-21,
+    also if the owner is project admin), and never more than the owner's membership (subset rule)."""
+    if has_admin_permissions(role):
+        return False
     return _perms(project, role) <= owner_perms(owner_membership)
 
 

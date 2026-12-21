@@ -23,6 +23,7 @@ An agent account stands for **one kind of agent** of a person, e.g. a coding age
 - Every project has an **agent role** (created as "Agent": view everything; add, change and comment user stories, tasks, issues and wiki pages; no epics, no delete, no admin rights). Existing agent roles keep their permissions. The project admin may pick another role as the **default agent role** (project settings → Agents) and restrict agents via this role.
 - An agent is a member of **every project of its person**, with the default agent role. It joins and leaves together with its person.
 - Project admins may move a single agent to another role on the Members page, or remove it: a removed agent is not added again automatically ("excluded"); "Add again" on the Agents page or a new invitation brings it back.
+- **An agent never gets administrative permissions** (decided 21.12.2026), also if its person is project admin. Its membership never has `is_admin`, and a role containing one of Taiga's administrative permissions (`ADMINS_PERMISSIONS`: `modify_project`, `delete_project`, `add_member`, `remove_member`, `admin_project_values`, `admin_roles`) suspends the agent, like the subset rule below. Taiga's UI cannot put these into roles, its role API can. The Agents page refuses such a role as default agent role. Reason: `modify_project` would allow setting project tags such as `private-ai`.
 - **An agent never gets more rights than its person.** Its role must be a subset of the person's rights in the project (an admin counts as all rights). Otherwise its membership is *suspended* (removed and remembered, including a role set by an admin) until the rule holds again. This is checked whenever memberships or roles change.
 - If the default agent role is deleted, the role its members are moved to becomes the new default.
 
@@ -75,7 +76,7 @@ Rules for the operation of agents that taiga-auth does not enforce itself:
 - **Epics:** read only for tokens (`/api/v1/epics…`). Story paths cannot change epic links: Taiga ignores `epics` in story writes, and `epic_id` when creating stories. Story tags never change the project's own tags (`project.tags`), only Taiga's list of tag colours.
 - **Moving:** agent requests cannot move stories or tasks to another project (`AgentMoveDenied`).
 - **Assignment:** agents are project members, so they can be assigned to user stories (`assigned_to` and `assigned_users`) like any member. Note: Taiga checks `assigned_to` against the memberships, but accepts any user in `assigned_users`, also non-members (and suspended or excluded agents).
-- **Admin rights:** an agent's membership never has `is_admin`. Taiga however adds a role's permissions as they are, and its role API does not limit roles to member permissions: a role with an admin permission such as `modify_project` (needed e.g. to change project tags) passes the subset rule if the person is project admin, and the agent then has this permission. Taiga's UI cannot create such roles, only the API. A hard rule "agents never with admin permissions" would be a small change in the subset check.
+- **Admin rights:** never, see "Projects and roles": a role with an administrative permission suspends the agent.
 
 ## History marker
 

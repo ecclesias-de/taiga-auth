@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **Agents never get administrative permissions.** A role with one of Taiga's admin permissions (`modify_project`, `delete_project`, `add_member`, `remove_member`, `admin_project_values`, `admin_roles`) suspends the agent, also if its person is project admin. Existing roles with admin permissions suspend the affected agents after the update (at the next role/membership change or `manage.py agenttokens_sync`). The Agents page refuses such a role as default agent role.
 - The agent role created for new projects no longer has `add_epic`, `modify_epic`, `comment_epic`. Existing agent roles are unchanged.
 - Lab: project "Lab" has epics enabled; its agent role comes from taiga-auth.
 - **Tokens that may act as an agent act as the agent without `X-Taiga-Actor` header**, also if they may act as the person ("Me or an agent"). The default can no longer be chosen; `default_actor` in `POST /api/v1/auth-ext/tokens/` is ignored. Migration `agenttokens 0005` switches existing tokens with default "human" to "agent". Clients that relied on acting as the person without header must send `X-Taiga-Actor: human`.

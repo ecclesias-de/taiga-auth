@@ -310,11 +310,13 @@ def tm_perms(project):
     return list(ProjectAgentSettings.objects.get(project=project).default_role.permissions)
 
 
-def test_admin_permissions_in_role_reach_twin_of_admin(alice, project):
-    """Fact for the concept session: is_admin is always off for twins, but Taiga adds role
-    permissions as they are, and its role API does not limit them to member permissions.
-    A role with e.g. modify_project passes the subset rule if the owner is project admin."""
+def test_admin_permissions_suspend_twin_even_if_owner_is_admin(alice, project, admin_user, client, idp):
+    """Decided 21.12.2026: twins never get administrative permissions. A role built via the API
+    with e.g. modify_project suspends the twin, also if its person is project admin."""
+    from taiga.permissions.choices import ADMINS_PERMISSIONS
     from taiga.permissions.services import user_has_perm
+    assert agents.admin_permissions() == {"modify_project", "delete_project", "add_member", "remove_member",
+                                          "admin_project_values", "admin_roles"} == {p for p, _ in ADMINS_PERMISSIONS}
     rel = agents.create_twin(alice, "ci")
     am = member(project, alice)
     am.is_admin = True
@@ -323,9 +325,31 @@ def test_admin_permissions_in_role_reach_twin_of_admin(alice, project):
     tm = member(project, rel.twin)
     tm.role = strong
     tm.save()
-    tm = member(project, rel.twin)
-    assert tm is not None and tm.role == strong and not tm.is_admin
-    assert user_has_perm(rel.twin, "modify_project", project)
+    assert member(project, rel.twin) is None
+    st = TwinProjectState.objects.get(project=project, twin=rel)
+    assert st.state == "suspended" and st.role == strong
+    assert not user_has_perm(rel.twin, "modify_project", project)
+    strong.permissions = tm_perms(project)  # admin permission removed -> back with this role
+    strong.save()
+    assert member(project, rel.twin).role == strong
+    # the default agent role: admin permissions suspend all twins; the agents page refuses such a role
+    default = ProjectAgentSettings.objects.get(project=project).default_role
+    member(project, rel.twin).delete()  # excluded by admin ...
+    TwinProjectState.objects.filter(twin=rel).delete()  # ... and restored with the default role
+    agents.sync_twin(rel)
+    assert member(project, rel.twin).role == default
+    default.permissions = list(default.permissions) + ["admin_roles"]
+    default.save()
+    assert member(project, rel.twin) is None
+    r = client.json.put(f"{TOKENS}projects/{project.id}/agents", json.dumps({"default_role_id": strong.id}),
+                        **H(jwt_for(admin_user)))
+    assert r.status_code == 200, r.content
+    strong.permissions = list(strong.permissions) + ["add_member"]
+    strong.save()
+    other = f.RoleFactory(project=project, name="Admins", permissions=["view_project", "remove_member"])
+    r = client.json.put(f"{TOKENS}projects/{project.id}/agents", json.dumps({"default_role_id": other.id}),
+                        **H(jwt_for(admin_user)))
+    assert r.status_code == 400
 
 
 def test_agent_requests_only_from_agent_networks(alice, project, client, settings):

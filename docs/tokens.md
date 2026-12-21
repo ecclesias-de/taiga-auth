@@ -8,6 +8,13 @@ Plugin `agenttokens` (backend `taiga_contrib_agenttokens`, front `taiga-auth-tok
 
 - Format `tgat_<prefix>_<secret>` (256-bit secret). Only a SHA-256 hash is stored; the plaintext is shown once.
 - Every token belongs to the person who created it and acts with that person's rights in Taiga, unless it acts as one of the person's [agents](agents.md).
+- When creating a token the person chooses who may act with it (only with agents switched on). The info button next to the choice shows this help:
+
+  > **Me:** for scripts and fixed processes that work on your behalf.
+  > **An agent:** for AI agents. Entries appear under your agent. Choose this for every token used by an agent or an MCP server.
+  > **Me or an agent:** only for components you trust to decide correctly themselves, e.g. a workflow step that enters a reviewed text as you after your approval. Without the `X-Taiga-Actor` header such a token acts as the agent.
+
+  A token that may act as an agent always acts as the agent when the header is missing: a forgotten header never writes in the person's name.
 - Permission `read` (GET/HEAD/OPTIONS) or `read` + `write`.
 - Expiry required: at most `TAIGA_AUTH_TOKEN_MAX_DAYS` (90), tokens that may act as an agent at most `TAIGA_AUTH_AGENT_TOKEN_MAX_DAYS` (30).
 - Revocable in the UI and in the Django admin; last use (time, IP) is shown.
@@ -42,5 +49,5 @@ Under `/api/v1/auth-ext/tokens/`, only with a Taiga login (not with tokens):
 | | |
 |---|---|
 | `GET /` | own tokens, own agents, limits, proof mode |
-| `POST /` | `{name, scopes, expires_in_days, act_as: human\|agent\|both, twin_id \| new_twin_name, default_actor, totp_code}` → token incl. plaintext |
+| `POST /` | `{name, scopes, expires_in_days, act_as: human\|agent\|both, twin_id \| new_twin_name, totp_code}` → token incl. plaintext (`default_actor` is ignored: always `agent` if the token has an agent) |
 | `POST /<id>/revoke` | revoke |

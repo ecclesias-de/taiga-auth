@@ -61,7 +61,7 @@ make lab-test         # unit tests (incl. every plugin combination) + Playwright
 make lab-test-matrix  # E2E for every plugin combination
 ```
 
-CI (GitHub Actions) builds the images, runs the unit tests, translation and system checks, and publishes the images. More: [open questions and decisions](docs/open-questions.md), [status](docs/status.md), [findings](docs/findings.md), [upstream proposals](docs/upstream.md).
+CI (GitHub Actions) builds the images, runs the unit tests, translation and system checks, and publishes the images. Testing clients (e.g. an MCP server) against the lab: [docs/integration-testing.md](docs/integration-testing.md). Changes: [CHANGELOG.md](CHANGELOG.md), [status](docs/status.md).
 
 License: MPL-2.0, like Taiga.
 

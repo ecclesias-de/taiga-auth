@@ -1,0 +1,14 @@
+# Changelog
+
+## Unreleased
+
+### Changed
+- **Tokens that may act as an agent act as the agent without `X-Taiga-Actor` header**, also if they may act as the person ("Me or an agent"). The default can no longer be chosen; `default_actor` in `POST /api/v1/auth-ext/tokens/` is ignored. Migration `agenttokens 0005` switches existing tokens with default "human" to "agent". Clients that relied on acting as the person without header must send `X-Taiga-Actor: human`.
+
+### Added
+- Info button with a help text next to "Acts as" on the access tokens page.
+- `deploy/lab/bootstrap/agent-token.sh` and `docs/integration-testing.md`: agent tokens for integration tests against the lab.
+- Docs: an agent stands for a kind of agent, operating rules, facts for MCP servers (assignment, admin permissions).
+
+## 2026-12-19
+- Agents per person, project agent role, subset rule, actor header, gateway networks, exchanged IdP tokens (RFC 8693), history marker ([docs/agents.md](docs/agents.md)).

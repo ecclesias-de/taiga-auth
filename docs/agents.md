@@ -6,6 +6,10 @@ Plugin `agenttokens`, switched on with `TAIGA_AUTH_AGENTS=True`. An agent is a s
 |---|---|
 | ![Agent history](screenshots/14-agent-history.png) | ![Project agents](screenshots/15-project-agents.png) |
 
+## An agent stands for a kind of agent
+
+An agent account stands for **one kind of agent** of a person, e.g. a coding agent, a workflow agent in a service, or a personal assistant. It does **not** stand for a device or an installation: whether the coding agent ran on the laptop or on a server is recorded in `X-Agent-Session` and in the audit log, not by a separate account. With exchanged tokens (mode B) `act.sub` is the stable identifier of this kind (in tine: the "agent client"), not of a session or machine.
+
 ## Agents of a person
 
 - Created by the person on the "Access tokens" page ("Add agent", or "new agent …" while creating a token), only when needed. At most `TAIGA_AUTH_AGENT_MAX_TWINS` (5) per person.
@@ -24,18 +28,19 @@ Plugin `agenttokens`, switched on with `TAIGA_AUTH_AGENTS=True`. An agent is a s
 
 ## Acting as the person or as an agent
 
-A token belongs to the person. When it is created, the person decides who may act with it: the person, one agent, or both (with a default for requests without header). Per request:
+A token belongs to the person. When it is created, the person decides who may act with it: the person, one agent, or both ([help text](tokens.md#tokens)). Per request:
 
 ```http
 Authorization: Bearer tgat_…
-X-Taiga-Actor: agent          # or: human (absent: the token's default)
+X-Taiga-Actor: agent          # or: human (absent: agent if the token may act as an agent)
 X-Agent-Session: 7f3c…        # optional, recorded for agent requests
 X-Agent-Model: <model>        # optional, recorded for agent requests
 ```
 
 - `agent`: the request runs as the agent account; Taiga's history shows the agent.
 - `human`: the request runs as the person. With a token that came from the agent gateway on behalf of an agent (mode B), the records stay recognizable: see "history marker".
-- An identity the token does not allow, or an unknown value → 403.
+- Without the header a token that may act as an agent acts as the agent, also if it may act as the person: a forgotten header never writes in the person's name. A token for the person only acts as the person.
+- An identity the token does not allow (e.g. `human` with an agent-only token: "This token may not act as human."), or an unknown value → 403.
 - **Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`** (the agent gateway). A token that leaks from the gateway cannot be used as an agent elsewhere; and the gateway is where the rules for agents (which tickets an agent may see, protection levels) are enforced.
 
 ## Two ways to authenticate agents
@@ -53,6 +58,20 @@ X-Agent-Model: <model>        # optional, recorded for agent requests
 | `act.sub` | the agent: the person's agent whose *gateway identifier* equals `act.sub`; created automatically if there is none (`TAIGA_AUTH_EXCHANGE_AUTO_CREATE_TWINS`) |
 
 With `act`: the default actor is `agent`, `X-Taiga-Actor: human` acts as the person "via agent". Without `act`: the person (like an access token). Both modes can be used at the same time.
+
+## Operating rules
+
+Rules for the operation of agents that taiga-auth does not enforce itself:
+
+- The token of an MCP server for agents may only act as the agent ("An agent").
+- Only a trusted component gets a token for "Me or an agent": a deterministic workflow step after an approval, later the agent gateway.
+- Mode A stays available. Agents move to exchanged tokens (mode B) once the gateway and the token exchange at the IdP run.
+- Protection levels of projects or tickets for AI (e.g. `public-ai`, `contracted-ai`, `private-ai`) are enforced by the MCP server, not by taiga-auth.
+
+## Facts for MCP servers
+
+- **Assignment:** agents are project members, so they can be assigned to user stories (`assigned_to` and `assigned_users`) like any member. Note: Taiga checks `assigned_to` against the memberships, but accepts any user in `assigned_users`, also non-members (and suspended or excluded agents).
+- **Admin rights:** an agent's membership never has `is_admin`. Taiga however adds a role's permissions as they are, and its role API does not limit roles to member permissions: a role with an admin permission such as `modify_project` (needed e.g. to change project tags) passes the subset rule if the person is project admin, and the agent then has this permission. Taiga's UI cannot create such roles, only the API. A hard rule "agents never with admin permissions" would be a small change in the subset check.
 
 ## History marker
 
@@ -86,4 +105,4 @@ Under `/api/v1/auth-ext/tokens/`, only with a Taiga login:
 | `GET\|PUT projects/<id>/agents` | project admins: agents of the project, `{default_role_id}` |
 | `POST projects/<id>/agents/<twin>/restore` | project admins: add an excluded agent again |
 
-Commands: `agenttokens_sync` (roles, memberships, account states), `agenttokens_create_twin <user> [<name>]`. System checks: `agenttokens.E001` (agents without networks), `E002`/`E003` (mode B configuration), `W001` (unknown exchange IdP), `W002` (projects without agent role).
+Commands: `agenttokens_sync` (roles, memberships, account states), `agenttokens_create_twin <user> [<name>]`. Run them as the user of the Taiga process (e.g. `docker exec -u taiga`), they write avatar files to the media volume. System checks: `agenttokens.E001` (agents without networks), `E002`/`E003` (mode B configuration), `W001` (unknown exchange IdP), `W002` (projects without agent role).

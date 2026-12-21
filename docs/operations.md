@@ -126,7 +126,6 @@ Django admin → *User auth policies*, `authcore_rollout`, or `authcore_seed`. E
 
 1. Set the new commit in `deploy/versions.env` and build (`make images`).
 2. `make lab-up lab-seed lab-test lab-test-matrix`. Watch out for `authcore.E001` (new way to issue tokens), the invitation page (front plugin slot), and the paths in `taiga/auth/api.py`.
-3. Proposals for Taiga core hooks that would make parts of the middleware unnecessary: [upstream.md](upstream.md).
 
 ## 8. Lab
 

@@ -35,4 +35,4 @@ Shows the second factor, allows a new TOTP device (with the current code) and ne
 
 ## Migration of existing accounts
 
-Existing local accounts set up TOTP at their next login. Until then the account is only as safe as its password ([open questions](open-questions.md)).
+Existing local accounts set up TOTP at their next login. Until then the account is only as safe as its password.

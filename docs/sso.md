@@ -71,7 +71,7 @@ An invitation to an address in an IdP domain is accepted via SSO with that IdP; 
 ## Limits
 
 - No back-channel logout: a session ends with its refresh token (12 h) or via "Invalidate all tokens".
-- Groups from the IdP (`groups` claim) are not evaluated yet (Taiga has project roles, not groups; [open questions](open-questions.md)).
+- Groups from the IdP (`groups` claim) are not evaluated yet (Taiga has project roles, not groups).
 
 ## Languages
 

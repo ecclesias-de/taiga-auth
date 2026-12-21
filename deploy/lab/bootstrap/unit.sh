@@ -19,11 +19,17 @@ for p in core:taiga_contrib_authcore oidc:taiga_contrib_oidcmulti mfa:taiga_cont
   [ -d "$ROOT/$d/$pkg" ] && MOUNTS+=(-v "$ROOT/$d/$pkg:$SITE/$pkg:ro")
 done
 
+# DB password of the lab (random per lab, deploy/lab/.env.lab); CI sets POSTGRES_PASSWORD itself or uses "taiga"
+if [ -z "${POSTGRES_PASSWORD:-}" ] && [ -f "$ROOT/deploy/lab/.env.lab" ]; then
+  POSTGRES_PASSWORD=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$ROOT/deploy/lab/.env.lab")
+fi
+export POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-taiga}
+
 run() {  # run <plugins> <pytest args...>
   local plugins=$1; shift
   docker run --rm --network "$NET" "${MOUNTS[@]}" -v "$ROOT:/plugins:ro" -w /taiga-back \
     -v "$ROOT/deploy/taiga-back/test_settings.py:/taiga-back/settings/taiga_auth_test.py:ro" \
-    -e TAIGA_AUTH_PLUGINS="$plugins" -e PYTHONDONTWRITEBYTECODE=1 -e DJANGO_SETTINGS_MODULE=settings.taiga_auth_test \
+    -e TAIGA_AUTH_PLUGINS="$plugins" -e POSTGRES_PASSWORD -e PYTHONDONTWRITEBYTECODE=1 -e DJANGO_SETTINGS_MODULE=settings.taiga_auth_test \
     --entrypoint python "$IMAGE" -m pytest -c /plugins/pytest.ini \
     -p no:cacheprovider --create-db "$@"
 }

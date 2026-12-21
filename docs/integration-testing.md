@@ -31,6 +31,12 @@ TOKEN=$(./deploy/lab/bootstrap/agent-token.sh mcp-tester mcp write agent)
 - Prints a token that acts only as the agent (`write`, 7 days).
 - Arguments: `[user] [agent] [read|write] [agent|both|human] [days]`. With `both` the token acts as the agent without header and as the user with `X-Taiga-Actor: human`.
 
+Notes for test setups:
+
+- The project "Lab" has epics enabled; its agent role (default agent role, created by taiga-auth) already has `view_epics`.
+- An agent joins a project only through its person. For a second agent, create another user (`agent-token.sh other-user mcp`); adding an agent account as a member by hand does not work (taiga-auth removes memberships whose person is not a member).
+- `GET /api/v1/users/me` with the token returns the agent (its `id` and `username`).
+
 Check it:
 
 ```sh

@@ -59,8 +59,12 @@ def test_12_read_token(lab_project):
     r = requests.patch(f"{API}/userstories/{us['id']}", json={"subject": "x", "version": us["version"]}, headers=_h(tok))
     assert r.status_code == 403
     assert requests.get(f"{API}/users", headers=_h(tok)).status_code == 403
-    assert requests.get(f"{API}/users/me", headers=_h(tok)).status_code == 403
-    assert requests.get(f"{API}/projects", headers={**_h(tok), "X-Taiga-Actor": "human"}).status_code == 403
+    me = requests.get(f"{API}/users/me", headers=_h(tok))  # whoami: the agent
+    assert me.status_code == 200 and me.json()["username"] == S["twin"]
+    assert requests.get(f"{API}/users/{me.json()['id']}", headers=_h(tok)).status_code == 403
+    r = requests.get(f"{API}/projects", headers={**_h(tok), "X-Taiga-Actor": "human"})
+    assert r.status_code == 403 and r.json()["_error_type"] == "taiga_contrib_agenttokens.actor.ActorNotAllowed"
+    assert requests.get(f"{API}/epics", params={"project": lab_project["id"]}, headers=_h(tok)).status_code == 200
 
 
 def test_13_write_token_history_shows_twin(lab_project):

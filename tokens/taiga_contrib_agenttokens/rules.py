@@ -11,6 +11,12 @@ BLOCKED = (
 
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
 
+# Exact paths allowed although under BLOCKED: (path, methods). /users/me tells MCP servers the id
+# of the user they act as (the twin, or the person with X-Taiga-Actor: human).
+EXACT_ALLOW = (
+    ("/api/v1/users/me", READ_METHODS),
+)
+
 # Default allowlist: (prefix, methods). None = all methods (the scope still applies).
 DEFAULT_ALLOW = (
     ("/api/v1/userstories", None),          # incl. attachments, custom attribute values, voters/watchers
@@ -25,7 +31,8 @@ DEFAULT_ALLOW = (
     ("/api/v1/userstory-custom-attributes", READ_METHODS),
     ("/api/v1/task-custom-attributes", READ_METHODS),
     ("/api/v1/milestones", READ_METHODS),
-)
+    ("/api/v1/epics", READ_METHODS),        # read-only: epic tags unlock stories in MCP servers,
+)                                           # epics and story links are changed by people only
 
 
 def _under(path, prefix):
@@ -37,6 +44,12 @@ def is_blocked(path):
 
 
 def is_allowed(path, method, allowed_paths=None):
+    exact = next((m for p, m in EXACT_ALLOW if path.rstrip("/") == p), None)
+    if exact is not None:
+        if method not in exact:
+            return False
+        # allowed_paths must name the exact path (a broad prefix like /api/v1 does not unlock it)
+        return not allowed_paths or any(path.rstrip("/") == p.rstrip("/") for p in allowed_paths)
     if is_blocked(path):
         return False
     rule = next(((p, m) for p, m in DEFAULT_ALLOW if _under(path, p)), None)

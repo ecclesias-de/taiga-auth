@@ -32,7 +32,17 @@ curl -H "Authorization: Bearer tgat_…" https://taiga.example.org/api/v1/userst
 
 ## What tokens may do
 
-Allowed paths (`rules.py`): user stories, tasks, their history/comments and attachments, projects, statuses, custom attributes, milestones, search and resolver (the last ones read-only). Always locked, also with `allowed_paths`: `/users`, `/memberships`, `/roles`, `/auth*`, the token and agent endpoints, invitations, applications, webhooks, importer/exporter, `/admin`.
+Allowed paths (`rules.py`):
+
+| Path | Methods |
+|---|---|
+| `/api/v1/userstories…`, `/api/v1/tasks…` (incl. attachments), `/api/v1/history/userstory…`, `/api/v1/history/task…` | all (scope `write` needed for writes) |
+| `/api/v1/projects…`, statuses, custom attributes, milestones, `/api/v1/epics…`, search, resolver | read only |
+| exactly `/api/v1/users/me` | read only: the user the request acts as (the agent, or the person with `X-Taiga-Actor: human`). MCP servers get the agent's id here. |
+
+Always locked, also with `allowed_paths`: everything else under `/users`, `/memberships`, `/roles`, `/auth*`, the token and agent endpoints, invitations, applications, webhooks, importer/exporter, `/admin`. `allowed_paths` narrows the list; `/api/v1/users/me` must be named exactly to stay allowed.
+
+Agent requests may not move a user story or task to another project (`PATCH`/`PUT` with another `project` → 403 `AgentMoveDenied`; the body must be JSON there).
 
 ## Networks
 

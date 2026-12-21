@@ -3,9 +3,14 @@
 ## Unreleased
 
 ### Changed
+- The agent role created for new projects no longer has `add_epic`, `modify_epic`, `comment_epic`. Existing agent roles are unchanged.
+- Lab: project "Lab" has epics enabled; its agent role comes from taiga-auth.
 - **Tokens that may act as an agent act as the agent without `X-Taiga-Actor` header**, also if they may act as the person ("Me or an agent"). The default can no longer be chosen; `default_actor` in `POST /api/v1/auth-ext/tokens/` is ignored. Migration `agenttokens 0005` switches existing tokens with default "human" to "agent". Clients that relied on acting as the person without header must send `X-Taiga-Actor: human`.
 
 ### Added
+- Tokens may read `GET /api/v1/users/me` (the user the request acts as) and `/api/v1/epics…` (read only).
+- Agent requests cannot move user stories or tasks to another project (403 `AgentMoveDenied`).
+- 403 for an identity the token does not allow has the stable `_error_type` `taiga_contrib_agenttokens.actor.ActorNotAllowed`.
 - Lab secrets are no longer in the repo: `make lab-up` creates `deploy/lab/.env.lab` from `deploy/lab/.env.lab.example` with random values (`make lab-env`).
 - Info button with a help text next to "Acts as" on the access tokens page.
 - `deploy/lab/bootstrap/agent-token.sh` and `docs/integration-testing.md`: agent tokens for integration tests against the lab.

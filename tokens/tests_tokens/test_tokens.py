@@ -116,7 +116,8 @@ def test_12_read_token(client, twin, project):
     r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps({"subject": "x", "version": us.version}),
                           **H(plain))
     assert r.status_code == 403
-    assert client.get("/api/v1/users/me", **H(plain)).status_code == 403
+    assert client.get("/api/v1/users", **H(plain)).status_code == 403
+    assert client.get("/api/v1/users/me", **H(plain)).status_code == 200  # whoami for MCP servers
     assert client.get("/api/v1/memberships", **H(plain)).status_code == 403
     assert client.get(TOKENS, **H(plain)).status_code == 403
 

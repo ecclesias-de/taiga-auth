@@ -109,3 +109,9 @@ msgstr "Bitte wählen Sie einen Agenten."
 
 msgid "Another agent already uses this identifier."
 msgstr "Ein anderer Agent verwendet diese Kennung bereits."
+
+msgid "Agent requests must send JSON here."
+msgstr "Agenten-Anfragen müssen hier JSON senden."
+
+msgid "Agents may not move items to another project."
+msgstr "Agenten dürfen Einträge nicht in ein anderes Projekt verschieben."

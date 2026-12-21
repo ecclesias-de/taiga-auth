@@ -58,7 +58,7 @@ class ExchangedTokenAuthentication(BaseAuthentication):
         from taiga_contrib_authcore.models import ExternalIdentity, IdentityProvider, UserAuthPolicy
         from taiga_contrib_authcore.policy import get_policy
         from . import agents
-        from .actor import AGENT, HUMAN, bind, check_networks, requested_actor, twin_usable
+        from .actor import AGENT, HUMAN, bind, check_networks, not_allowed, requested_actor, twin_usable
         from .rules import is_allowed
 
         slugs = conf.get("EXCHANGE_IDPS") or []
@@ -124,7 +124,7 @@ class ExchangedTokenAuthentication(BaseAuthentication):
         else:
             actor = requested_actor(raw, HUMAN)
             if actor == AGENT:
-                raise exc.PermissionDenied(_("This token may not act as %(actor)s.") % {"actor": actor})
+                raise not_allowed(actor)
             check_networks(request, owner, False, "exchange")
         bind(request, raw, acting=acting, owner=owner, rel=rel, actor=actor, via_agent=via, kind="exchange",
              token_label=f"exchange:{idp.slug}:{str(claims.get('jti') or '')[:40]}")

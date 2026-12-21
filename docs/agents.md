@@ -20,7 +20,7 @@ An agent account stands for **one kind of agent** of a person, e.g. a coding age
 
 ## Projects and roles
 
-- Every project has an **agent role** (created as "Agent": view, add, change and comment; no delete, no admin rights). The project admin may pick another role as the **default agent role** (project settings → Agents) and restrict agents via this role.
+- Every project has an **agent role** (created as "Agent": view everything; add, change and comment user stories, tasks, issues and wiki pages; no epics, no delete, no admin rights). Existing agent roles keep their permissions. The project admin may pick another role as the **default agent role** (project settings → Agents) and restrict agents via this role.
 - An agent is a member of **every project of its person**, with the default agent role. It joins and leaves together with its person.
 - Project admins may move a single agent to another role on the Members page, or remove it: a removed agent is not added again automatically ("excluded"); "Add again" on the Agents page or a new invitation brings it back.
 - **An agent never gets more rights than its person.** Its role must be a subset of the person's rights in the project (an admin counts as all rights). Otherwise its membership is *suspended* (removed and remembered, including a role set by an admin) until the rule holds again. This is checked whenever memberships or roles change.
@@ -40,7 +40,7 @@ X-Agent-Model: <model>        # optional, recorded for agent requests
 - `agent`: the request runs as the agent account; Taiga's history shows the agent.
 - `human`: the request runs as the person. With a token that came from the agent gateway on behalf of an agent (mode B), the records stay recognizable: see "history marker".
 - Without the header a token that may act as an agent acts as the agent, also if it may act as the person: a forgotten header never writes in the person's name. A token for the person only acts as the person.
-- An identity the token does not allow (e.g. `human` with an agent-only token: "This token may not act as human."), or an unknown value → 403.
+- An identity the token does not allow (e.g. `human` with an agent-only token, or `agent` with a token for the person only) → 403 with `_error_type` `taiga_contrib_agenttokens.actor.ActorNotAllowed` (the message is translated, the type is stable). An unknown value → 403.
 - **Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`** (the agent gateway). A token that leaks from the gateway cannot be used as an agent elsewhere; and the gateway is where the rules for agents (which tickets an agent may see, protection levels) are enforced.
 
 ## Two ways to authenticate agents
@@ -70,6 +70,10 @@ Rules for the operation of agents that taiga-auth does not enforce itself:
 
 ## Facts for MCP servers
 
+- **Who am I:** `GET /api/v1/users/me` returns the user the request acts as; the agent's `id` and `username` without header or with `X-Taiga-Actor: agent`.
+- **Joining projects:** an agent becomes a member of a project only through its person: it is a member of every project its person is a member of (default agent role), and leaves with the person. An admin cannot add an agent to a project its person is not in (the membership is removed again); an admin can only change its role or remove it.
+- **Epics:** read only for tokens (`/api/v1/epics…`). Story paths cannot change epic links: Taiga ignores `epics` in story writes, and `epic_id` when creating stories. Story tags never change the project's own tags (`project.tags`), only Taiga's list of tag colours.
+- **Moving:** agent requests cannot move stories or tasks to another project (`AgentMoveDenied`).
 - **Assignment:** agents are project members, so they can be assigned to user stories (`assigned_to` and `assigned_users`) like any member. Note: Taiga checks `assigned_to` against the memberships, but accepts any user in `assigned_users`, also non-members (and suspended or excluded agents).
 - **Admin rights:** an agent's membership never has `is_admin`. Taiga however adds a role's permissions as they are, and its role API does not limit roles to member permissions: a role with an admin permission such as `modify_project` (needed e.g. to change project tags) passes the subset rule if the person is project admin, and the agent then has this permission. Taiga's UI cannot create such roles, only the API. A hard rule "agents never with admin permissions" would be a small change in the subset check.
 

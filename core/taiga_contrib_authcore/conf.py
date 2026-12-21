@@ -28,7 +28,7 @@ DEFAULTS = {
     "AGENT_ROLE_PERMISSIONS": [
         "view_project", "view_milestones", "view_epics", "view_us", "view_tasks", "view_issues",
         "view_wiki_pages", "view_wiki_links",
-        "add_epic", "modify_epic", "comment_epic", "add_us", "modify_us", "comment_us",
+        "add_us", "modify_us", "comment_us",  # no epic writes: epics and story links are set by people
         "add_task", "modify_task", "comment_task", "add_issue", "modify_issue", "comment_issue",
         "add_wiki_page", "modify_wiki_page", "comment_wiki_page",
     ],

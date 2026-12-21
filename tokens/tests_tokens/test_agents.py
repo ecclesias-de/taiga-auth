@@ -477,7 +477,7 @@ def test_exchanged_token_rules(alice, project, client, exchange, settings):
     assert client.get("/api/v1/projects", **H(ro)).status_code == 200
     assert client.json.post("/api/v1/tasks", "{}", **H(ro)).status_code == 403
     no_act = exchange.token()
-    assert client.get("/api/v1/users/me", **H(no_act)).status_code == 403  # token path rules apply
+    assert client.get("/api/v1/users", **H(no_act)).status_code == 403  # token path rules apply
     assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(no_act)).status_code == 403
     settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "EXCHANGE_AUTO_CREATE_TWINS": False}
     assert client.get("/api/v1/projects", **H(exchange.token(act={"sub": "unknown-agent"}))).status_code == 403
@@ -501,3 +501,128 @@ def test_deleting_project_or_users_with_agents(alice, project, admin_user):
     rel2.twin.refresh_from_db()
     assert not rel2.twin.is_active  # agent account without its person: deactivated
 
+
+
+# --- read paths for MCP servers (handover 21.12.2026) ------------------------------------------
+
+def test_rules_users_me_and_epics():
+    from taiga_contrib_agenttokens.rules import is_allowed
+    for m in ("GET", "HEAD", "OPTIONS"):
+        assert is_allowed("/api/v1/users/me", m) and is_allowed("/api/v1/users/me/", m)
+    for m in ("PATCH", "PUT", "POST", "DELETE"):
+        assert not is_allowed("/api/v1/users/me", m)
+    for p in ("/api/v1/users", "/api/v1/users/1", "/api/v1/users/me/x", "/api/v1/users/me-x"):
+        assert not is_allowed(p, "GET")
+    for p in ("/api/v1/epics", "/api/v1/epics/1", "/api/v1/epics/1/related_userstories"):
+        assert is_allowed(p, "GET")
+        for m in ("POST", "PATCH", "PUT", "DELETE"):
+            assert not is_allowed(p, m)
+    assert not is_allowed("/api/v1/epics/1/related_userstories/bulk_create", "POST")
+    # allowed_paths narrows both; /users/me only if named exactly
+    assert not is_allowed("/api/v1/users/me", "GET", ["/api/v1/userstories"])
+    assert not is_allowed("/api/v1/users/me", "GET", ["/api/v1"])
+    assert is_allowed("/api/v1/users/me", "GET", ["/api/v1/users/me", "/api/v1/userstories"])
+    assert not is_allowed("/api/v1/epics", "GET", ["/api/v1/userstories"])
+    assert is_allowed("/api/v1/epics/3", "GET", ["/api/v1/epics"])
+
+
+def test_users_me_shows_who_acts(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(alice, ["read"], allow_human=True, twin=rel)
+    r = client.get("/api/v1/users/me", **H(plain))
+    assert r.status_code == 200 and r.json()["id"] == rel.twin.id and r.json()["username"] == "alice-agent-ci"
+    r = client.get("/api/v1/users/me", HTTP_X_TAIGA_ACTOR="human", **H(plain))
+    assert r.status_code == 200 and r.json()["id"] == alice.id
+    assert client.patch("/api/v1/users/me", "{}", content_type="application/json", **H(plain)).status_code == 403
+    assert client.get(f"/api/v1/users/{alice.id}", **H(plain)).status_code == 403
+
+
+def test_actor_error_type_is_stable(alice, project, client):
+    _tok, plain = make_token(alice)  # human only
+    r = client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", HTTP_ACCEPT_LANGUAGE="de", **H(plain))
+    assert r.status_code == 403
+    assert r.json()["_error_type"] == "taiga_contrib_agenttokens.actor.ActorNotAllowed"
+
+
+def _epic_setup(project, owner):
+    project.roles.update(computable=False)
+    project.is_epics_activated = True
+    project.save()
+    st = f.UserStoryStatusFactory(project=project)
+    us = f.UserStoryFactory(project=project, owner=owner, milestone=None, status=st)
+    epic = f.EpicFactory(project=project, owner=owner, status=f.EpicStatusFactory(project=project),
+                         tags=["public-ai"])
+    return us, epic
+
+
+def test_epics_read_only_for_agents(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    us, epic = _epic_setup(project, alice)
+    f.RelatedUserStory(epic=epic, user_story=us)
+    _tok, plain = make_token(rel.twin, ["read", "write"])
+    r = client.get(f"/api/v1/epics?project={project.id}", **H(plain))
+    assert r.status_code == 200 and r.json()[0]["tags"][0][0] == "public-ai"
+    assert client.get(f"/api/v1/epics/{epic.id}", **H(plain)).status_code == 200
+    assert client.get(f"/api/v1/epics/{epic.id}/related_userstories", **H(plain)).status_code == 200
+    body = json.dumps({"tags": ["private-ai"], "version": epic.version})
+    assert client.json.patch(f"/api/v1/epics/{epic.id}", body, **H(plain)).status_code == 403
+    body = json.dumps({"epic": epic.id, "user_story": us.id})
+    assert client.json.post(f"/api/v1/epics/{epic.id}/related_userstories", body, **H(plain)).status_code == 403
+    assert client.delete(f"/api/v1/epics/{epic.id}/related_userstories/{us.id}", **H(plain)).status_code == 403
+
+
+def test_agent_cannot_change_epics_project_or_project_tags_via_stories(alice, project, client):
+    """Report for the MCP: story paths allow all methods; check what they can change."""
+    from taiga.projects.epics.models import RelatedUserStory
+    rel = agents.create_twin(alice, "ci")
+    us, epic = _epic_setup(project, alice)
+    other_epic = f.EpicFactory(project=project, owner=alice, status=epic.status)
+    f.RelatedUserStory(epic=epic, user_story=us)
+    project.tags = ["contracted-ai"]
+    project.save()
+    _tok, plain = make_token(rel.twin, ["read", "write"])
+    # epics in a story PATCH are ignored by Taiga
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
+        {"epics": [{"id": other_epic.id}], "epic_order": 1, "tags": ["private-ai"], "version": us.version}), **H(plain))
+    assert r.status_code == 200, r.content
+    assert list(RelatedUserStory.objects.filter(user_story=us).values_list("epic_id", flat=True)) == [epic.id]
+    # story tags never change the project's own tags (only the tag colour list)
+    project.refresh_from_db()
+    assert project.tags == ["contracted-ai"]
+    # creating a story cannot attach it to an epic
+    r = client.json.post("/api/v1/userstories", json.dumps(
+        {"project": project.id, "subject": "new", "epic_id": other_epic.id, "epics": [other_epic.id]}), **H(plain))
+    assert r.status_code == 201, r.content
+    assert not RelatedUserStory.objects.filter(user_story_id=r.json()["id"]).exists()
+    r = client.json.post("/api/v1/userstories/bulk_create", json.dumps(
+        {"project_id": project.id, "bulk_stories": "a\nb", "epic_id": other_epic.id}), **H(plain))
+    assert r.status_code == 200, r.content
+    assert not RelatedUserStory.objects.filter(epic=other_epic).exists()
+
+
+def test_agent_cannot_move_items_to_another_project(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    us, _epic = _epic_setup(project, alice)
+    task = f.TaskFactory(project=project, user_story=us, owner=alice, milestone=None,
+                         status=f.TaskStatusFactory(project=project))
+    target = f.ProjectFactory(slug="agents-y")
+    f.MembershipFactory(project=target, user=alice, role=f.RoleFactory(project=target, permissions=MEMBER_PERMS),
+                        token=None)
+    _tok, plain = make_token(alice, ["read", "write"], allow_human=True, twin=rel)
+    body = json.dumps({"project": target.id, "version": us.version})
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", body, **H(plain))
+    assert r.status_code == 403 and r.json()["_error_type"] == "taiga_contrib_agenttokens.actor.AgentMoveDenied"
+    r = client.json.patch(f"/api/v1/tasks/{task.id}", json.dumps({"project": target.id, "version": task.version}),
+                          **H(plain))
+    assert r.status_code == 403
+    r = client.patch(f"/api/v1/userstories/{us.id}", f"project={target.id}",
+                     content_type="application/x-www-form-urlencoded", **H(plain))
+    assert r.status_code == 403  # agents must send JSON here
+    # same project and other fields still work
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
+        {"project": project.id, "subject": "renamed", "version": us.version}), **H(plain))
+    assert r.status_code == 200, r.content
+    # the person (X-Taiga-Actor: human) is not restricted by taiga-auth (Taiga's own rules apply)
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
+        {"project": target.id, "version": r.json()["version"]}), HTTP_X_TAIGA_ACTOR="human", **H(plain))
+    assert r.status_code != 403 or "AgentMoveDenied" not in r.content.decode()

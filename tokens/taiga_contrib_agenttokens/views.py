@@ -131,8 +131,8 @@ class TokenList(_JwtOnly):
             tokens=[_serialize(t) for t in toks]))
 
     def post(self, request, *args, **kwargs):
-        """{name, scopes, expires_in_days, act_as: human|agent|both, twin_id | new_twin_name,
-        default_actor, totp_code}"""
+        """{name, scopes, expires_in_days, act_as: human|agent|both, twin_id | new_twin_name, totp_code}
+        Without X-Taiga-Actor a token with an agent acts as the agent (no choice, `default_actor` is ignored)."""
         user = self._user(request)
         d = request.DATA
         name = (d.get("name") or "").strip()
@@ -159,7 +159,7 @@ class TokenList(_JwtOnly):
                 tok, plain = services.create_token(
                     creator=user, name=name, scopes=d.get("scopes") or ["read"],
                     expires_in_days=d.get("expires_in_days") or 30, allow_human=act_as != "agent", twin=twin,
-                    default_actor=d.get("default_actor"), allowed_paths=d.get("allowed_paths"),
+                    allowed_paths=d.get("allowed_paths"),
                     allowed_project_ids=d.get("allowed_project_ids"), request=request)
         except ValueError as e:
             raise exc.WrongArguments(str(e))

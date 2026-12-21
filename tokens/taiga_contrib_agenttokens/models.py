@@ -80,6 +80,8 @@ class AccessToken(models.Model):
     allow_human = models.BooleanField(default=True, help_text="may act as the human")
     twin = models.ForeignKey(AgentTwin, null=True, blank=True, on_delete=models.CASCADE, related_name="tokens",
                              help_text="may act as this twin of the human")
+    # without X-Taiga-Actor header: always the agent if the token has a twin (default_actor_for);
+    # stored for the admin/audit, authentication derives it from `twin` (migration 0005)
     default_actor = models.CharField(max_length=10, default=ACTOR_HUMAN,
                                      choices=((ACTOR_HUMAN, ACTOR_HUMAN), (ACTOR_AGENT, ACTOR_AGENT)),
                                      help_text="without X-Taiga-Actor header")
@@ -109,6 +111,10 @@ class AccessToken(models.Model):
     @property
     def actors(self):
         return ([self.ACTOR_HUMAN] if self.allow_human else []) + ([self.ACTOR_AGENT] if self.twin_id else [])
+
+    @classmethod
+    def default_actor_for(cls, twin):
+        return cls.ACTOR_AGENT if twin is not None else cls.ACTOR_HUMAN
 
     @property
     def is_active(self):

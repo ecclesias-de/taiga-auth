@@ -240,7 +240,8 @@ def test_agents_switched_off(alice, project, client, settings, idp):
     _tok, plain = make_token(alice, allow_human=True, twin=rel)
     settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "AGENTS": False}
     assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(plain)).status_code == 401
-    assert client.get("/api/v1/projects", **H(plain)).status_code == 200  # as the human
+    assert client.get("/api/v1/projects", **H(plain)).status_code == 401  # default is the agent, never the human
+    assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="human", **H(plain)).status_code == 200
     r = client.json.post(TOKENS + "twins/", json.dumps({"name": "x"}), **H(jwt_for(alice, idp)))
     assert r.status_code == 400
     agents.sync_all()
@@ -259,9 +260,12 @@ def _task_setup(project, owner):
 def test_actor_header_selects_identity(alice, project, client):
     rel = agents.create_twin(alice, "ci")
     us = _task_setup(project, alice)
+    # stored default "human" (token from before migration 0005) is ignored: without header -> agent
     _tok, plain = make_token(alice, ["read", "write"], allow_human=True, twin=rel, default_actor="human")
     body = json.dumps({"project": project.id, "user_story": us.id, "subject": "t"})
     r = client.json.post("/api/v1/tasks", body, **H(plain))
+    assert r.status_code == 201 and r.json()["owner"] == rel.twin.id
+    r = client.json.post("/api/v1/tasks", body, HTTP_X_TAIGA_ACTOR="human", **H(plain))
     assert r.status_code == 201 and r.json()["owner"] == alice.id
     r = client.json.post("/api/v1/tasks", body, HTTP_X_TAIGA_ACTOR="agent", HTTP_X_AGENT_SESSION="s-1",
                          HTTP_X_AGENT_MODEL="m-1", **H(plain))
@@ -277,14 +281,63 @@ def test_actor_header_selects_identity(alice, project, client):
     assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **H(plain2)).status_code == 403
 
 
+def test_agent_only_token_refuses_human_header(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(rel.twin, ["read", "write"])
+    r = client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="human", **H(plain))
+    assert r.status_code == 403 and "may not act as human" in r.json()["_error_message"]
+    assert client.get("/api/v1/projects", **H(plain)).status_code == 200
+
+
+def test_twin_can_be_assigned_to_user_story(alice, project, client):
+    """Taiga validates assigned_to against memberships, assigned_users not at all."""
+    rel = agents.create_twin(alice, "ci")
+    project.roles.update(computable=False)  # no story points needed
+    us = f.UserStoryFactory(project=project, owner=alice, milestone=None,
+                            status=f.UserStoryStatusFactory(project=project))
+    _tok, plain = make_token(alice, ["read", "write"])
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
+        {"assigned_users": [rel.twin.id], "assigned_to": rel.twin.id, "version": us.version}), **H(plain))
+    assert r.status_code == 200, r.content
+    assert r.json()["assigned_users"] == [rel.twin.id] and r.json()["assigned_to"] == rel.twin.id
+    stranger = f.UserFactory()
+    r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
+        {"assigned_users": [stranger.id], "version": r.json()["version"]}), **H(plain))
+    assert r.status_code == 200 and stranger.id in r.json()["assigned_users"]  # no membership check
+
+
+def tm_perms(project):
+    return list(ProjectAgentSettings.objects.get(project=project).default_role.permissions)
+
+
+def test_admin_permissions_in_role_reach_twin_of_admin(alice, project):
+    """Fact for the concept session: is_admin is always off for twins, but Taiga adds role
+    permissions as they are, and its role API does not limit them to member permissions.
+    A role with e.g. modify_project passes the subset rule if the owner is project admin."""
+    from taiga.permissions.services import user_has_perm
+    rel = agents.create_twin(alice, "ci")
+    am = member(project, alice)
+    am.is_admin = True
+    am.save()
+    strong = f.RoleFactory(project=project, name="Strong", permissions=tm_perms(project) + ["modify_project"])
+    tm = member(project, rel.twin)
+    tm.role = strong
+    tm.save()
+    tm = member(project, rel.twin)
+    assert tm is not None and tm.role == strong and not tm.is_admin
+    assert user_has_perm(rel.twin, "modify_project", project)
+
+
 def test_agent_requests_only_from_agent_networks(alice, project, client, settings):
     rel = agents.create_twin(alice, "ci")
     _tok, plain = make_token(alice, allow_human=True, twin=rel)
     outside = {"REMOTE_ADDR": "203.0.113.5"}
     assert client.get("/api/v1/projects", HTTP_X_TAIGA_ACTOR="agent", **outside, **H(plain)).status_code == 403
-    assert client.get("/api/v1/projects", **outside, **H(plain)).status_code == 200
+    assert client.get("/api/v1/projects", **outside, **H(plain)).status_code == 403  # no header: agent
+    human = {"HTTP_X_TAIGA_ACTOR": "human", **outside}
+    assert client.get("/api/v1/projects", **human, **H(plain)).status_code == 200
     settings.TAIGA_AUTH = {**settings.TAIGA_AUTH, "TOKEN_NETWORKS": ["10.0.0.0/8"]}
-    assert client.get("/api/v1/projects", **outside, **H(plain)).status_code == 403
+    assert client.get("/api/v1/projects", **human, **H(plain)).status_code == 403
     assert AuthEvent.objects.filter(event="token_denied", data__reason="token_network").exists()
 
 
@@ -311,7 +364,7 @@ def test_mail_settings(alice, project, client, idp):
 
 def test_token_with_new_agent(alice, project, client, idp):
     r = client.json.post(TOKENS, json.dumps({"name": "mcp", "act_as": "both", "new_twin_name": "assistant",
-                                             "default_actor": "agent", "expires_in_days": 7}),
+                                             "default_actor": "human", "expires_in_days": 7}),  # ignored
                          **H(jwt_for(alice, idp)))
     assert r.status_code == 201, r.content
     b = r.json()
@@ -341,6 +394,29 @@ def test_migration_moved_twin_tokens_to_owner():
     tok = AccessToken.objects.get(prefix="abcdefgh")
     assert tok.user_id == owner.id and tok.twin.name == "agent" and not tok.allow_human
     assert tok.default_actor == "agent"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_both_tokens_default_to_agent():
+    """0005: tokens with a twin and stored default "human" act as the agent without header."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+    owner = f.UserFactory(username="o2")
+    tw = f.UserFactory(username="o2-agent-x")
+    executor = MigrationExecutor(connection)
+    app = "taiga_contrib_agenttokens"
+    executor.migrate([(app, "0004_project_agent_settings")])
+    old = executor.loader.project_state([(app, "0004_project_agent_settings")]).apps
+    rel = old.get_model(app, "AgentTwin").objects.create(owner_id=owner.id, twin_id=tw.id, name="x")
+    Tok = old.get_model(app, "AccessToken")
+    for prefix, twin in (("both0001", rel), ("human001", None)):
+        Tok.objects.create(user_id=owner.id, twin=twin, allow_human=True, default_actor="human", name="t",
+                           prefix=prefix, secret_hash="x", scopes=["read"], expires_at="2030-01-01T00:00:00Z")
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    executor.migrate(executor.loader.graph.leaf_nodes())
+    assert AccessToken.objects.get(prefix="both0001").default_actor == "agent"
+    assert AccessToken.objects.get(prefix="human001").default_actor == "human"
 
 
 # --- mode B: exchanged IdP tokens with act ----------------------------------------------------------

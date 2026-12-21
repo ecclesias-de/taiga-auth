@@ -65,7 +65,7 @@ def test_12_read_token(lab_project):
 
 def test_13_write_token_history_shows_twin(lab_project):
     r = requests.post(f"{API}/auth-ext/tokens/", headers=_h(S["jwt"]), json={
-        "name": "e2e write", "act_as": "both", "twin_id": S["twin_id"], "default_actor": "human",
+        "name": "e2e write", "act_as": "both", "twin_id": S["twin_id"],
         "scopes": ["write"], "expires_in_days": 1})
     assert r.status_code == 201, r.text
     tok = r.json()["token"]
@@ -82,10 +82,14 @@ def test_13_write_token_history_shows_twin(lab_project):
     hist = requests.get(f"{API}/history/task/{task['id']}", headers=_h(tok)).json()
     assert hist[0]["user"]["name"] == f"{S['me']['full_name_display']} (Agent: e2e)"
     assert hist[0]["user"]["taiga_auth"]["session"] == "e2e-session"
-    # same token without header: acts as alice herself
-    r = requests.post(f"{API}/tasks", headers=_h(tok), json={"project": lab_project["id"], "user_story": us["id"],
-                                                             "subject": "created by alice (e2e)"})
+    # same token with X-Taiga-Actor: human acts as alice herself; without header as the agent
+    human = {**_h(tok), "X-Taiga-Actor": "human"}
+    r = requests.post(f"{API}/tasks", headers=human, json={"project": lab_project["id"], "user_story": us["id"],
+                                                           "subject": "created by alice (e2e)"})
     assert r.status_code == 201 and r.json()["owner"] == S["me"]["id"]
+    r = requests.post(f"{API}/tasks", headers=_h(tok), json={"project": lab_project["id"], "user_story": us["id"],
+                                                             "subject": "created without header (e2e)"})
+    assert r.status_code == 201 and r.json()["owner"] == task["owner"] != S["me"]["id"]
 
 
 def test_agents_project_page(page, admin_api, lab_project):

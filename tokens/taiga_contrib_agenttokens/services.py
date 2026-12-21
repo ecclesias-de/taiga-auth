@@ -19,9 +19,10 @@ def own_twins(user, active_only=True):
     return qs.filter(active=True) if active_only else qs
 
 
-def create_token(*, creator, name, scopes, expires_in_days, allow_human=True, twin=None, default_actor=None,
+def create_token(*, creator, name, scopes, expires_in_days, allow_human=True, twin=None,
                  allowed_paths=None, allowed_project_ids=None, request=None):
-    """Token of `creator`. allow_human / twin: who may act with it; default_actor without header."""
+    """Token of `creator`. allow_human / twin: who may act with it. Without X-Taiga-Actor a token
+    with a twin always acts as the twin (a forgotten header never writes in the human's name)."""
     if not allow_human and twin is None:
         raise ValueError(_("The token must be allowed to act as you or as an agent."))
     if twin is not None and (twin.owner_id != creator.id or not twin.active):
@@ -38,11 +39,7 @@ def create_token(*, creator, name, scopes, expires_in_days, allow_human=True, tw
         raise ValueError(_("Permission must be read and/or write."))
     if "write" in scopes and "read" not in scopes:
         scopes = ["read", "write"]
-    if default_actor not in (AccessToken.ACTOR_HUMAN, AccessToken.ACTOR_AGENT):
-        default_actor = AccessToken.ACTOR_HUMAN if allow_human else AccessToken.ACTOR_AGENT
-    if (default_actor == AccessToken.ACTOR_HUMAN and not allow_human) or \
-            (default_actor == AccessToken.ACTOR_AGENT and twin is None):
-        raise ValueError(_("The default must be one of the allowed identities."))
+    default_actor = AccessToken.default_actor_for(twin)
     tok, plain = AccessToken.generate(
         user=creator, allow_human=bool(allow_human), twin=twin, default_actor=default_actor,
         name=name[:100], scopes=scopes, allowed_paths=allowed_paths or None,

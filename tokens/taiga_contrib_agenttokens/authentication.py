@@ -41,7 +41,7 @@ class AgentTokenAuthentication(BaseAuthentication):
         from taiga_contrib_authcore.netutil import client_ip
         from taiga_contrib_authcore import conf
         from taiga_contrib_authcore.policy import get_policy
-        from .actor import AGENT, bind, check_networks, requested_actor, twin_usable
+        from .actor import AGENT, HUMAN, bind, check_networks, requested_actor, twin_usable
         from .models import PREFIX, AccessToken
         from .rules import is_allowed
 
@@ -64,7 +64,7 @@ class AgentTokenAuthentication(BaseAuthentication):
         if not user.is_active or getattr(user, "is_system", False) or pol is None or pol.mode not in TOKEN_MODES:
             raise exc.AuthenticationFailed(_("Invalid token."))
 
-        actor = requested_actor(raw, tok.default_actor)
+        actor = requested_actor(raw, AGENT if tok.twin_id else HUMAN)  # never the human by default
         if actor not in tok.actors:
             raise exc.PermissionDenied(_("This token may not act as %(actor)s.") % {"actor": actor})
         rel = None

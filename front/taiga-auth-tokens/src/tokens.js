@@ -66,13 +66,17 @@
     <label ng-if="tk.agentTokens()">{{ taT('Acts as') }} <select name="act_as" ng-model="tk.form.act_as">
       <option value="human">{{ taT('me') }}</option>
       <option value="agent">{{ taT('an agent') }}</option>
-      <option value="both">{{ taT('me or an agent (X-Taiga-Actor header)') }}</option></select></label>
+      <option value="both">{{ taT('me or an agent (X-Taiga-Actor header)') }}</option></select>
+      <button type="button" class="taiga-auth-info" ng-click="tk.showHelp = !tk.showHelp" aria-expanded="{{ !!tk.showHelp }}" title="{{ taT('Which one?') }}">?</button></label>
+    <div class="taiga-auth-help" ng-if="tk.agentTokens() && tk.showHelp">
+      <p><b>{{ taT('Me:') }}</b> {{ taT('for scripts and fixed processes that work on your behalf.') }}</p>
+      <p><b>{{ taT('An agent:') }}</b> {{ taT('for AI agents. Entries appear under your agent. Choose this for every token used by an agent or an MCP server.') }}</p>
+      <p><b>{{ taT('Me or an agent:') }}</b> {{ taT('only for components you trust to decide correctly themselves, e.g. a workflow step that enters a reviewed text as you after your approval. Without the X-Taiga-Actor header such a token acts as the agent.') }}</p>
+    </div>
     <label ng-if="tk.agentTokens() && tk.form.act_as != 'human'">{{ taT('Agent') }} <select name="twin_id" ng-model="tk.form.twin_id">
       <option ng-repeat="a in tk.data.twins" value="{{ a.id }}">{{ a.full_name }}</option>
       <option value="new">{{ taT('new agent …') }}</option></select>
       <input type="text" name="new_twin_name" ng-if="tk.form.twin_id == 'new'" ng-model="tk.form.new_twin_name" placeholder="{{ taT('Short name, e.g. ci or assistant') }}"></label>
-    <label ng-if="tk.agentTokens() && tk.form.act_as == 'both'">{{ taT('Without header') }} <select name="default_actor" ng-model="tk.form.default_actor">
-      <option value="human">{{ taT('me') }}</option><option value="agent">{{ taT('the agent') }}</option></select></label>
     <label>{{ taT('Permission') }} <select name="scope" ng-model="tk.form.scope">
       <option value="read">{{ taT('read only') }}</option><option value="write">{{ taT('read and write') }}</option></select></label>
     <label>{{ taT('Valid for (days, max. {max})', {max: tk.maxDays()}) }}
@@ -164,8 +168,15 @@
     "an agent": "ein Agent",
     "me or an agent (X-Taiga-Actor header)": "ich oder ein Agent (Header X-Taiga-Actor)",
     "new agent …": "neuer Agent …",
-    "Without header": "Ohne Header",
-    "the agent": "der Agent",
+    "Which one?": "Was passt?",
+    "Me:": "Ich:",
+    "for scripts and fixed processes that work on your behalf.": "für Skripte und feste Abläufe, die in Ihrem Namen arbeiten.",
+    "An agent:": "Ein Agent:",
+    "for AI agents. Entries appear under your agent. Choose this for every token used by an agent or an MCP server.":
+      "für KI-Agenten. Einträge erscheinen unter Ihrem Agenten. Wählen Sie das für jedes Token, das ein Agent oder ein MCP-Server benutzt.",
+    "Me or an agent:": "Ich oder ein Agent:",
+    "only for components you trust to decide correctly themselves, e.g. a workflow step that enters a reviewed text as you after your approval. Without the X-Taiga-Actor header such a token acts as the agent.":
+      "nur für Komponenten, denen Sie zutrauen, selbst richtig zu entscheiden, z. B. ein Workflow-Schritt, der nach Ihrer Genehmigung einen geprüften Text in Ihrem Namen einträgt. Ohne Header X-Taiga-Actor handelt ein solches Token als Agent.",
     "Permission": "Berechtigung",
     "read only": "nur lesen",
     "read and write": "lesen und schreiben",
@@ -188,7 +199,7 @@
     "expired": "abgelaufen",
     "No tokens yet.": "Noch keine Token.",
     "You": "Sie",
-    "{agent}, default without header: {actor}": "{agent}, ohne Header: {actor}",
+    "{agent} (default without header)": "{agent} (Standard ohne Header)",
     "Remove the agent {name}? Its tokens are revoked, its changes stay visible.":
       "Agent {name} entfernen? Seine Token werden widerrufen, seine Änderungen bleiben sichtbar.",
     "member": "Mitglied",
@@ -219,7 +230,7 @@
       const url = api + "auth-ext/tokens/";
       const me = ($tgAuth.getUser && $tgAuth.getUser()) || null;
       const tk = ($scope.tk = {
-        form: { scope: "read", expires_in_days: 30, act_as: "human", default_actor: "human" },
+        form: { scope: "read", expires_in_days: 30, act_as: "human" },
         canReauth: !!P.capability("reauth"),
         me: me ? (me.full_name_display || me.full_name || me.username) : "",
       });
@@ -236,8 +247,7 @@
         const agent = t.twin ? t.twin.full_name : "";
         if (!t.twin) return P.t("You");
         if (!t.allow_human) return agent;
-        return P.t("You") + " / " + P.t("{agent}, default without header: {actor}",
-          { agent: agent, actor: t.default_actor == "agent" ? P.t("the agent") : P.t("me") });
+        return P.t("You") + " / " + P.t("{agent} (default without header)", { agent: agent });
       };
       tk.create = () => {
         tk.reauth = false;
@@ -247,7 +257,6 @@
         };
         if (f.act_as != "human") {
           if (f.twin_id == "new") body.new_twin_name = f.new_twin_name; else body.twin_id = parseInt(f.twin_id, 10);
-          body.default_actor = f.act_as == "both" ? f.default_actor : "agent";
         }
         $tgHttp.post(url, body).then((r) => {
           tk.created = r.data; f.name = ""; f.totp_code = ""; f.new_twin_name = ""; f.twin_id = null; load();

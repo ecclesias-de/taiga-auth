@@ -30,3 +30,6 @@
 .taiga-auth-state-excluded { background: #fee2e2; color: #991b1b; }
 .taiga-auth-inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .taiga-auth-details summary { cursor: pointer; font-size: .85rem; color: #6b7280; }
+.taiga-auth-info { margin-left: .4rem; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1px solid #9ca3af; background: #fff; color: #374151; font-weight: bold; line-height: 1; cursor: pointer; }
+.taiga-auth-help { border-left: 3px solid #9ca3af; padding: .25rem .75rem; margin: .25rem 0 .5rem; font-size: .9rem; }
+.taiga-auth-help p { margin: .25rem 0; }

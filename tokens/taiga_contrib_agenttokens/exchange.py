@@ -126,6 +126,11 @@ class ExchangedTokenAuthentication(BaseAuthentication):
             if actor == AGENT:
                 raise not_allowed(actor)
             check_networks(request, owner, False, "exchange")
+        # with act: the twin, or the human "via agent" (both only from AGENT_NETWORKS); without: the human
+        actors = [AGENT, HUMAN] if rel is not None else [HUMAN]
+        token_scopes = (["read"] if conf.get("EXCHANGE_SCOPE_READ") in scopes or conf.get("EXCHANGE_SCOPE_WRITE") in scopes
+                        else []) + (["write"] if conf.get("EXCHANGE_SCOPE_WRITE") in scopes else [])
         bind(request, raw, acting=acting, owner=owner, rel=rel, actor=actor, via_agent=via, kind="exchange",
-             token_label=f"exchange:{idp.slug}:{str(claims.get('jti') or '')[:40]}")
+             token_label=f"exchange:{idp.slug}:{str(claims.get('jti') or '')[:40]}", actors=actors,
+             scopes=token_scopes)
         return acting, ExchangedAuth(idp, claims)

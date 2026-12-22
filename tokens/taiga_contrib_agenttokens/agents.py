@@ -53,6 +53,23 @@ def is_twin(user):
     return twin_rel(user) is not None
 
 
+def twin_user_ids(user_ids):
+    """The ids among user_ids that belong to agent accounts (twins), active or not."""
+    ids = {int(i) for i in user_ids if i is not None}
+    if not ids:
+        return set()
+    return set(AgentTwin.objects.filter(twin_id__in=ids).values_list("twin_id", flat=True))
+
+
+def twin_owners(user_ids):
+    """{twin user id: {"id", "username", "full_name"} of its owner} for the twins among user_ids."""
+    ids = {int(i) for i in user_ids if isinstance(i, int) or str(i).isdigit()}
+    if not ids:
+        return {}
+    return {r.twin_id: {"id": r.owner_id, "username": r.owner.username, "full_name": r.owner.get_full_name()}
+            for r in AgentTwin.objects.select_related("owner").filter(twin_id__in=ids)}
+
+
 # --- names, mail -------------------------------------------------------------------------------
 
 def display_name(owner, name):

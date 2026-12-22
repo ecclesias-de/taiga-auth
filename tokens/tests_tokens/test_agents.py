@@ -650,3 +650,88 @@ def test_agent_cannot_move_items_to_another_project(alice, project, client):
     r = client.json.patch(f"/api/v1/userstories/{us.id}", json.dumps(
         {"project": target.id, "version": r.json()["version"]}), HTTP_X_TAIGA_ACTOR="human", **H(plain))
     assert r.status_code != 403 or "AgentMoveDenied" not in r.content.decode()
+
+
+# --- agent marker and token actors for MCP servers ------------------------------------------------
+
+def test_users_me_marks_agents_and_token_actors(alice, project, client, idp):
+    rel = agents.create_twin(alice, "ci")
+    _tok, agent_only = make_token(rel.twin, ["read", "write"])
+    d = client.get("/api/v1/users/me", **H(agent_only)).json()
+    assert d["id"] == rel.twin.id and d["is_agent"] is True
+    assert d["agent_owner"] == {"id": alice.id, "username": "alice", "full_name": "Alice Intern"}
+    assert d["access_token"] == {"type": "access_token", "actor": "agent", "actors": ["agent"],
+                                 "scopes": ["read", "write"]}
+    _tok, both = make_token(alice, ["read"], allow_human=True, twin=rel)
+    d = client.get("/api/v1/users/me", **H(both)).json()
+    assert d["is_agent"] is True and d["access_token"]["actors"] == ["human", "agent"]
+    d = client.get("/api/v1/users/me", HTTP_X_TAIGA_ACTOR="human", **H(both)).json()
+    assert d["id"] == alice.id and d["is_agent"] is False and d["agent_owner"] is None
+    assert d["access_token"] == {"type": "access_token", "actor": "human", "actors": ["human", "agent"],
+                                 "scopes": ["read"]}
+    d = client.get("/api/v1/users/me", **H(jwt_for(alice, idp))).json()  # web UI: no access_token
+    assert d["is_agent"] is False and "access_token" not in d
+
+
+def test_exchanged_token_actors_in_users_me(alice, project, client, exchange):
+    d = client.get("/api/v1/users/me", **H(exchange.token(act={"sub": "gw"}))).json()
+    assert d["is_agent"] is True
+    assert d["access_token"] == {"type": "exchanged", "actor": "agent", "actors": ["agent", "human"],
+                                 "scopes": ["read", "write"]}
+
+
+def test_project_members_mark_agents(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    _tok, plain = make_token(rel.twin)
+    for url in (f"/api/v1/projects/{project.id}", f"/api/v1/projects/by_slug?slug={project.slug}"):
+        r = client.get(url, **H(plain))
+        assert r.status_code == 200, r.content
+        members = {m["id"]: m for m in r.json()["members"]}
+        assert members[rel.twin.id]["is_agent"] is True
+        assert members[rel.twin.id]["agent_owner"]["username"] == "alice"
+        assert members[alice.id]["is_agent"] is False and members[alice.id]["agent_owner"] is None
+
+
+def test_agents_cannot_assign_twins(alice, project, client):
+    rel = agents.create_twin(alice, "ci")
+    other = agents.create_twin(alice, "other")
+    project.roles.update(computable=False)
+    us = f.UserStoryFactory(project=project, owner=alice, milestone=None,
+                            status=f.UserStoryStatusFactory(project=project))
+    task = f.TaskFactory(project=project, user_story=us, owner=alice, milestone=None,
+                         status=f.TaskStatusFactory(project=project))
+    _tok, plain = make_token(alice, ["read", "write"], allow_human=True, twin=rel)
+    denied = "taiga_contrib_agenttokens.actor.AgentAssignDenied"
+
+    def patch(url, data, **kw):
+        return client.json.patch(url, json.dumps(data), **kw, **H(plain))
+
+    for data in ({"assigned_to": rel.twin.id}, {"assigned_users": [other.twin.id]},
+                 {"assigned_users": [alice.id, str(rel.twin.id)]}):
+        r = patch(f"/api/v1/userstories/{us.id}", {**data, "version": us.version})
+        assert r.status_code == 403 and r.json()["_error_type"] == denied, data
+    r = patch(f"/api/v1/tasks/{task.id}", {"assigned_to": rel.twin.id, "version": task.version})
+    assert r.status_code == 403 and r.json()["_error_type"] == denied
+    r = client.json.post("/api/v1/userstories", json.dumps(
+        {"project": project.id, "subject": "x", "assigned_users": [rel.twin.id]}), **H(plain))
+    assert r.status_code == 403 and r.json()["_error_type"] == denied
+    r = client.json.post("/api/v1/tasks", json.dumps(
+        {"project": project.id, "user_story": us.id, "subject": "x", "assigned_to": other.twin.id}), **H(plain))
+    assert r.status_code == 403 and r.json()["_error_type"] == denied
+    r = client.post("/api/v1/tasks", f"project={project.id}&subject=x",
+                    content_type="application/x-www-form-urlencoded", **H(plain))
+    assert r.status_code == 403  # agents must send JSON when creating
+    # people may: the person assigns the twin (human header)
+    r = patch(f"/api/v1/userstories/{us.id}", {"assigned_users": [rel.twin.id], "assigned_to": rel.twin.id,
+                                               "version": us.version}, HTTP_X_TAIGA_ACTOR="human")
+    assert r.status_code == 200, r.content
+    # the agent may keep an assigned twin while changing the other assignees, and assign people
+    r = patch(f"/api/v1/userstories/{us.id}", {"assigned_users": [rel.twin.id, alice.id],
+                                               "version": r.json()["version"]})
+    assert r.status_code == 200, r.content
+    assert set(r.json()["assigned_users"]) == {rel.twin.id, alice.id}
+    r = patch(f"/api/v1/userstories/{us.id}", {"assigned_users": [rel.twin.id, other.twin.id],
+                                               "version": r.json()["version"]})
+    assert r.status_code == 403  # adding a second twin is not allowed
+    r = patch(f"/api/v1/tasks/{task.id}", {"assigned_to": alice.id, "version": task.version})
+    assert r.status_code == 200, r.content

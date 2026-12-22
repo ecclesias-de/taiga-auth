@@ -21,6 +21,7 @@ from . import agents, context
 HUMAN, AGENT = "human", "agent"
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
 _ITEM_DETAIL = re.compile(r"^/api/v1/(userstories|tasks)/(\d+)/?$")
+_ITEM_LIST = re.compile(r"^/api/v1/(userstories|tasks)/?$")
 
 
 class ActorNotAllowed(exc.PermissionDenied):
@@ -35,26 +36,82 @@ class AgentMoveDenied(exc.PermissionDenied):
     """Agents may not move user stories or tasks to another project (protection levels follow the project)."""
 
 
-def check_no_project_move(raw):
-    """Agent requests: PUT/PATCH on a story/task detail must not change its project (Taiga moves
-    stories with `project`). The body must be JSON so that this can be checked."""
-    m = _ITEM_DETAIL.match(raw.path)
-    if m is None or raw.method.upper() not in ("PUT", "PATCH"):
-        return
+class AgentAssignDenied(exc.PermissionDenied):
+    """Agents may not assign agent accounts (twins) to user stories or tasks: an MCP server may let an
+    agent write into stories it cannot read only if a person assigned its twin."""
+
+
+def _model(kind):
+    from taiga.projects.tasks.models import Task
+    from taiga.projects.userstories.models import UserStory
+    return UserStory if kind == "userstories" else Task
+
+
+def _json_body(raw):
     if not raw.META.get("CONTENT_TYPE", "").startswith("application/json"):
         raise AgentMoveDenied(_("Agent requests must send JSON here."))
     try:
         data = json.loads(raw.body or b"{}")
     except ValueError:
-        return  # Taiga answers 400 itself
-    if not isinstance(data, dict) or data.get("project") in (None, ""):
+        return None  # Taiga answers 400 itself
+    return data if isinstance(data, dict) else None
+
+
+def _user_ids(value):
+    values = value if isinstance(value, (list, tuple)) else [value]
+    ids = set()
+    for v in values:
+        try:
+            ids.add(int(v))
+        except (TypeError, ValueError):
+            pass  # Taiga validates the value itself
+    return ids
+
+
+def _check_assignment(data, kind, obj_id):
+    """Rejects twins newly put into assigned_to / assigned_users (already assigned ones may stay)."""
+    wanted = set()
+    for field in ("assigned_to", "assigned_users"):
+        if data.get(field) not in (None, "", []):
+            wanted |= _user_ids(data[field])
+    if not wanted:
         return
-    from taiga.projects.tasks.models import Task
-    from taiga.projects.userstories.models import UserStory
-    model = UserStory if m.group(1) == "userstories" else Task
-    current = model.objects.filter(pk=int(m.group(2))).values_list("project_id", flat=True).first()
-    if current is not None and str(data["project"]) != str(current):
-        raise AgentMoveDenied(_("Agents may not move items to another project."))
+    twins = agents.twin_user_ids(wanted)
+    if not twins:
+        return
+    current = set()
+    if obj_id is not None:
+        obj = _model(kind).objects.filter(pk=obj_id).first()
+        if obj is not None:
+            current = {obj.assigned_to_id} if obj.assigned_to_id else set()
+            if kind == "userstories":
+                current |= set(obj.assigned_users.values_list("id", flat=True))
+    if twins - current:
+        raise AgentAssignDenied(_("Agents may not assign agent accounts; a person has to do that."))
+
+
+def check_agent_write(raw):
+    """Agent requests writing user stories or tasks (create, PUT/PATCH on the detail):
+    - must not move the item to another project (Taiga moves stories with `project`),
+    - must not assign a twin (assigned_to, assigned_users).
+    The body must be JSON so that this can be checked."""
+    method = raw.method.upper()
+    m = _ITEM_DETAIL.match(raw.path)
+    if m is not None and method in ("PUT", "PATCH"):
+        kind, obj_id = m.group(1), int(m.group(2))
+    else:
+        m = _ITEM_LIST.match(raw.path)
+        if m is None or method != "POST":
+            return
+        kind, obj_id = m.group(1), None
+    data = _json_body(raw)
+    if data is None:
+        return
+    if obj_id is not None and data.get("project") not in (None, ""):
+        current = _model(kind).objects.filter(pk=obj_id).values_list("project_id", flat=True).first()
+        if current is not None and str(data["project"]) != str(current):
+            raise AgentMoveDenied(_("Agents may not move items to another project."))
+    _check_assignment(data, kind, obj_id)
 
 
 def requested_actor(raw, default):
@@ -88,7 +145,7 @@ def check_networks(request, user, agentic, kind):
             raise exc.PermissionDenied(_("Token requests are not accepted from this network."))
 
 
-def bind(request, raw, *, acting, owner, rel, actor, via_agent, kind, token_label):
+def bind(request, raw, *, acting, owner, rel, actor, via_agent, kind, token_label, actors, scopes):
     """Records who acts (context for the history marker) and audits agent write requests."""
     agentic = actor == AGENT or via_agent
     info = {
@@ -98,10 +155,11 @@ def bind(request, raw, *, acting, owner, rel, actor, via_agent, kind, token_labe
         "session": _header(raw, "HTTP_X_AGENT_SESSION") if agentic else None,
         "model": _header(raw, "HTTP_X_AGENT_MODEL") if agentic else None,
         "token": token_label, "kind": kind,
+        "actors": list(actors), "scopes": list(scopes),  # shown in /users/me (apifields.py)
     }
     context.set_actor(info)
     if agentic:
-        check_no_project_move(raw)
+        check_agent_write(raw)
     if agentic and raw.method.upper() not in READ_METHODS:
         audit.record("agent_request", request=request, user=acting, method=kind, http_method=raw.method.upper(),
                      path=raw.path[:300], actor=actor, owner=owner.username, twin=info["twin"], via=info["via"],

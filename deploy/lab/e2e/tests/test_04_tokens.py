@@ -61,6 +61,7 @@ def test_12_read_token(lab_project):
     assert requests.get(f"{API}/users", headers=_h(tok)).status_code == 403
     me = requests.get(f"{API}/users/me", headers=_h(tok))  # whoami: the agent
     assert me.status_code == 200 and me.json()["username"] == S["twin"]
+    assert me.json()["is_agent"] is True and me.json()["access_token"]["actors"] == ["agent"]
     assert requests.get(f"{API}/users/{me.json()['id']}", headers=_h(tok)).status_code == 403
     r = requests.get(f"{API}/projects", headers={**_h(tok), "X-Taiga-Actor": "human"})
     assert r.status_code == 403 and r.json()["_error_type"] == "taiga_contrib_agenttokens.actor.ActorNotAllowed"
@@ -94,6 +95,13 @@ def test_13_write_token_history_shows_twin(lab_project):
     r = requests.post(f"{API}/tasks", headers=_h(tok), json={"project": lab_project["id"], "user_story": us["id"],
                                                              "subject": "created without header (e2e)"})
     assert r.status_code == 201 and r.json()["owner"] == task["owner"] != S["me"]["id"]
+    # agents cannot assign agents (also not themselves); the person can
+    r = requests.patch(f"{API}/tasks/{task['id']}", headers=agent, json={"assigned_to": task["owner"],
+                                                                        "version": task["version"] + 1})
+    assert r.status_code == 403 and r.json()["_error_type"] == "taiga_contrib_agenttokens.actor.AgentAssignDenied"
+    r = requests.patch(f"{API}/tasks/{task['id']}", headers=human, json={"assigned_to": task["owner"],
+                                                                        "version": task["version"] + 1})
+    assert r.status_code == 200, r.text
 
 
 def test_agents_project_page(page, admin_api, lab_project):

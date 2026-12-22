@@ -2,8 +2,20 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: de\n"
 
+msgid "This token may not act as %(actor)s."
+msgstr "Dieses Token darf nicht als %(actor)s handeln."
+
+msgid "Agent requests must send JSON here."
+msgstr "Agenten-Anfragen müssen hier JSON senden."
+
+msgid "Agents may not assign agent accounts; a person has to do that."
+msgstr "Agenten dürfen keine Agenten-Konten zuweisen; das muss eine Person tun."
+
 msgid "Unknown X-Taiga-Actor (human or agent)."
 msgstr "Unbekannter X-Taiga-Actor (human oder agent)."
+
+msgid "Agents may not move items to another project."
+msgstr "Agenten dürfen Einträge nicht in ein anderes Projekt verschieben."
 
 msgid "Agent requests are only accepted from the agent gateway."
 msgstr "Agenten-Anfragen werden nur vom Agenten-Gateway angenommen."
@@ -47,9 +59,6 @@ msgstr "Die Berechtigung „read“ erlaubt diese Methode nicht."
 msgid "Path not allowed for access tokens."
 msgstr "Pfad für Zugriffstoken nicht erlaubt."
 
-msgid "This token may not act as %(actor)s."
-msgstr "Dieses Token darf nicht als %(actor)s handeln."
-
 msgid "Agent not available."
 msgstr "Agent nicht verfügbar."
 
@@ -70,9 +79,6 @@ msgstr "Token nur für Sie selbst oder Ihre eigenen Agenten."
 
 msgid "Permission must be read and/or write."
 msgstr "Die Berechtigung muss read und/oder write sein."
-
-msgid "The default must be one of the allowed identities."
-msgstr "Die Voreinstellung muss eine der erlaubten Identitäten sein."
 
 msgid "Validity must be between 1 and %(max)d days."
 msgstr "Die Gültigkeit muss zwischen 1 und %(max)d Tagen liegen."
@@ -101,6 +107,9 @@ msgstr "Nur Projekt-Admins können Agenten verwalten."
 msgid "Unknown role."
 msgstr "Unbekannte Rolle."
 
+msgid "Agents never get administrative permissions; choose a role without them."
+msgstr "Agenten bekommen nie Administrationsrechte; wählen Sie eine Rolle ohne solche Rechte."
+
 msgid "Please sign in again with your company login (at most 10 minutes ago)."
 msgstr "Bitte melden Sie sich erneut mit Ihrer Firmenanmeldung an (höchstens 10 Minuten her)."
 
@@ -109,12 +118,3 @@ msgstr "Bitte wählen Sie einen Agenten."
 
 msgid "Another agent already uses this identifier."
 msgstr "Ein anderer Agent verwendet diese Kennung bereits."
-
-msgid "Agent requests must send JSON here."
-msgstr "Agenten-Anfragen müssen hier JSON senden."
-
-msgid "Agents may not move items to another project."
-msgstr "Agenten dürfen Einträge nicht in ein anderes Projekt verschieben."
-
-msgid "Agents never get administrative permissions; choose a role without them."
-msgstr "Agenten bekommen nie Administrationsrechte; wählen Sie eine Rolle ohne solche Rechte."

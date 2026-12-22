@@ -71,11 +71,15 @@ Rules for the operation of agents that taiga-auth does not enforce itself:
 
 ## Facts for MCP servers
 
-- **Who am I:** `GET /api/v1/users/me` returns the user the request acts as; the agent's `id` and `username` without header or with `X-Taiga-Actor: agent`.
+- **Who am I:** `GET /api/v1/users/me` returns the user the request acts as; the agent's `id` and `username` without header or with `X-Taiga-Actor: agent`. taiga-auth adds:
+  - `is_agent` (true for agent accounts) and `agent_owner` (`{id, username, full_name}` of the person, else `null`);
+  - `access_token` (only for requests with a token): `{"type": "access_token"|"exchanged", "actor": "agent"|"human", "actors": [...], "scopes": [...]}`. `actors` lists what the token may act as. A central MCP server that receives tokens from its clients should refuse tokens whose `actors` contain `"human"`: such a token works as the person from everywhere (`TAIGA_AUTH_TOKEN_NETWORKS`), bypassing the MCP server. Exchanged tokens with `act` list `["agent", "human"]` (the person "via agent").
+  - Older taiga-auth versions lack these fields; treat a missing field as "unknown" and refuse (fail safe).
+- **Is this user an agent:** project details (`/api/v1/projects/<id>`, `/api/v1/projects/by_slug`) mark every entry of `members` with `is_agent` and `agent_owner`. Do not guess from names or role slugs.
 - **Joining projects:** an agent becomes a member of a project only through its person: it is a member of every project its person is a member of (default agent role), and leaves with the person. An admin cannot add an agent to a project its person is not in (the membership is removed again); an admin can only change its role or remove it.
 - **Epics:** read only for tokens (`/api/v1/epics…`). Story paths cannot change epic links: Taiga ignores `epics` in story writes, and `epic_id` when creating stories. Story tags never change the project's own tags (`project.tags`), only Taiga's list of tag colours.
 - **Moving:** agent requests cannot move stories or tasks to another project (`AgentMoveDenied`).
-- **Assignment:** agents are project members, so they can be assigned to user stories (`assigned_to` and `assigned_users`) like any member. Note: Taiga checks `assigned_to` against the memberships, but accepts any user in `assigned_users`, also non-members (and suspended or excluded agents).
+- **Assignment:** agents are project members, so people can assign them to user stories and tasks (`assigned_to`, `assigned_users`) like any member. Agent requests cannot assign agents (any agent, also their own): creating or changing a story or task with an agent in `assigned_to`/`assigned_users` that was not assigned before → 403 `taiga_contrib_agenttokens.actor.AgentAssignDenied`. Agents already assigned may stay in the list. Agent requests must send JSON when creating or changing stories and tasks. Note: Taiga checks `assigned_to` against the memberships, but accepts any user in `assigned_users`, also non-members (and suspended or excluded agents).
 - **Admin rights:** never, see "Projects and roles": a role with an administrative permission suspends the agent.
 
 ## History marker

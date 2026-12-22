@@ -93,7 +93,8 @@ class AgentTokenAuthentication(BaseAuthentication):
                              token=f"{PREFIX}{tok.prefix}", name=tok.name, actor=actor, owner=user.username)
             AccessToken.objects.filter(pk=tok.pk).update(last_used_at=now, last_used_ip=ip or None)
         bind(request, raw, acting=acting, owner=user, rel=rel, actor=actor, via_agent=False,
-             kind="agent_token", token_label=f"{PREFIX}{tok.prefix}")
+             kind="agent_token", token_label=f"{PREFIX}{tok.prefix}", actors=tok.actors,
+             scopes=[s for s in AccessToken.SCOPES if s in (tok.scopes or [])])
         return acting, tok
 
     @staticmethod

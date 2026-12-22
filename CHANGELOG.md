@@ -9,6 +9,8 @@
 - **Tokens that may act as an agent act as the agent without `X-Taiga-Actor` header**, also if they may act as the person ("Me or an agent"). The default can no longer be chosen; `default_actor` in `POST /api/v1/auth-ext/tokens/` is ignored. Migration `agenttokens 0005` switches existing tokens with default "human" to "agent". Clients that relied on acting as the person without header must send `X-Taiga-Actor: human`.
 
 ### Added
+- `GET /api/v1/users/me` has `is_agent`, `agent_owner` and, for token requests, `access_token` (`type`, `actor`, `actors`, `scopes`); project details mark `members[]` with `is_agent` and `agent_owner`. MCP servers recognise agents and tokens that may act as the person.
+- Agent requests cannot assign agents to user stories or tasks (403 `AgentAssignDenied`); agents already assigned may stay. Agent requests creating stories or tasks must send JSON.
 - Tokens may read `GET /api/v1/users/me` (the user the request acts as) and `/api/v1/epics…` (read only).
 - Agent requests cannot move user stories or tasks to another project (403 `AgentMoveDenied`).
 - 403 for an identity the token does not allow has the stable `_error_type` `taiga_contrib_agenttokens.actor.ActorNotAllowed`.

@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-22
+
+First versioned release (git tag `v1.6.0`, images `:1.6.0`).
+
 ### Changed
+- Images: a push to main publishes only `:main`; versions come from git tags `vX.Y.Z` as `:X.Y.Z` and are never overwritten. No more `sha-<commit>` tags.
 - **Agents never get administrative permissions.** A role with one of Taiga's admin permissions (`modify_project`, `delete_project`, `add_member`, `remove_member`, `admin_project_values`, `admin_roles`) suspends the agent, also if its person is project admin. Existing roles with admin permissions suspend the affected agents after the update (at the next role/membership change or `manage.py agenttokens_sync`). The Agents page refuses such a role as default agent role.
 - The agent role created for new projects no longer has `add_epic`, `modify_epic`, `comment_epic`. Existing agent roles are unchanged.
 - Lab: project "Lab" has epics enabled; its agent role comes from taiga-auth.

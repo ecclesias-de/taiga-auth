@@ -18,7 +18,12 @@ make lab-down        # stop and delete everything
 | `http://tine-b.test` | tine B, IdP for `partner.test` (user `bob`) |
 | `mailpit` | mails |
 
-Passwords and secrets are in `deploy/lab/.env.lab`, created with random values at the first `make lab-up` (from `.env.lab.example`, not in the repo). The hosts exist only in the Docker network `taiga-auth-lab`, so run the client in a container in this network. Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`, which is `172.16.0.0/12` (the Docker networks) in the lab.
+Passwords and secrets are in `deploy/lab/.env.lab`, created with random values at the first `make lab-up` (from `.env.lab.example`, not in the repo). The hosts exist only in the Docker network `taiga-auth-lab`, so run the client in a container in this network. Agent requests are only accepted from `TAIGA_AUTH_AGENT_NETWORKS`, which is `172.16.0.0/12` (the Docker networks) in the lab. `LAB_AGENT_NETWORKS` overrides it, e.g. to make one container (a central MCP server) the only agent gateway:
+
+```sh
+cd deploy/lab && LAB_AGENT_NETWORKS=172.18.0.19/32 docker compose --env-file .env.lab up -d taiga-back taiga-async
+./bootstrap/wait-taiga.sh   # and back: the same without LAB_AGENT_NETWORKS
+```
 
 ## Agent with a token
 
@@ -35,7 +40,9 @@ Notes for test setups:
 
 - The project "Lab" has epics enabled; its agent role (default agent role, created by taiga-auth) already has `view_epics`.
 - An agent joins a project only through its person. For a second agent, create another user (`agent-token.sh other-user mcp`); adding an agent account as a member by hand does not work (taiga-auth removes memberships whose person is not a member).
-- `GET /api/v1/users/me` with the token returns the agent (its `id` and `username`).
+- `GET /api/v1/users/me` with the token returns the agent (its `id` and `username`), `is_agent: true` and what the token may act as (`access_token.actors`).
+- Run management commands as the user `taiga` (`docker compose exec -u taiga taiga-back ...`): files they create in the media volume must belong to `taiga`, else Taiga can't store attachments anymore.
+- taigactl (the Taiga MCP) has its integration test against this lab, including its central mode with mcp-auth-proxy (`tests/integration/lab.sh` in its repo).
 
 Check it:
 

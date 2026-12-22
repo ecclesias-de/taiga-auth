@@ -77,7 +77,9 @@ front:
     image: {repository: ghcr.io/ecclesias-de/taiga-auth-front, tag: sha-…}
 ```
 
-The migrate job (pre-upgrade hook) runs the migrations and `manage.py check --tag security` (`checkOnMigrate`): it fails on `authcore.E001` (a new token path in Taiga) and the other errors, and prints warnings such as `authcore.W011` (users without login policy) and `agenttokens.W002` (projects without agent role).
+The migrate job (pre-upgrade hook) runs `manage.py check --tag security` (`checkOnMigrate`) before and after the migrations: it fails on `authcore.E001` (a new token path in Taiga) and the other errors - before the database changes - and prints warnings such as `authcore.W011` (users without login policy) and `agenttokens.W002` (projects without agent role). Rendering fails on invalid networks, a missing `TAIGA_AUTH_ENC_KEY` or `existingSecret` together with `secrets`. Upgrade with `helm upgrade --atomic --wait`.
+
+With agents and the pod network as agent network: `networkPolicy.enabled: true` in the chart, so that only the pods of the release, the ingress controller and the central MCP server (label `app.kubernetes.io/name: taigactl`) reach backend and gateway (the gateway passes the caller on in `X-Forwarded-For`).
 
 Ingress: all plugin endpoints are below `/api/v1/`. The ingress must overwrite `X-Forwarded-For`.
 

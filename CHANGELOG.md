@@ -10,6 +10,7 @@
 
 ### Added
 - `GET /api/v1/users/me` has `is_agent`, `agent_owner` and, for token requests, `access_token` (`type`, `actor`, `actors`, `scopes`); project details mark `members[]` with `is_agent` and `agent_owner`. MCP servers recognise agents and tokens that may act as the person.
+- Lab: `LAB_AGENT_NETWORKS` overrides the agent networks (integration test of a central MCP server as the only agent gateway).
 - Agent requests cannot assign agents to user stories or tasks (403 `AgentAssignDenied`); agents already assigned may stay. Agent requests creating stories or tasks must send JSON.
 - Tokens may read `GET /api/v1/users/me` (the user the request acts as) and `/api/v1/epics…` (read only).
 - Agent requests cannot move user stories or tasks to another project (403 `AgentMoveDenied`).

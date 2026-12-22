@@ -11,7 +11,7 @@ Feature articles: [SSO](sso.md) · [local accounts with TOTP](mfa.md) · [access
 | `ghcr.io/ecclesias-de/taiga-auth-back` (taiga-back and taiga-async) | `deploy/build-images.sh` → `deploy/taiga-back/Dockerfile` (target `runtime`) | `taigaio/taiga-back` **built from a pinned commit** (the published `latest` image lacks the invitation-token fix from 10/2026) plus the packages `taiga-contrib-authcore`, `-mfa`, `-oidcmulti`, `-agenttokens` (dependencies `pyotp==2.9.0`, `authlib==1.9.11` → `joserfc`). `config.append.py` is appended to `settings/config.py`. |
 | `ghcr.io/ecclesias-de/taiga-auth-front` | `front/build.sh` | `taigaio/taiga-front` plus `/plugins/taiga-auth{,-mfa,-oidc,-tokens}/` (no build toolchain, no CDN). `conf.json.template`: `defaultLoginEnabled=false`, `loginFormType=local_mfa`, `publicRegisterEnabled=false`. `contribPlugins` is set at container start from `TAIGA_AUTH_PLUGINS`/`TAIGA_AUTH_ENABLED`. |
 
-Tags: `main`, `sha-<commit>`, `X.Y.Z` (from git tags `vX.Y.Z`). Deployments pin `sha-…` or `X.Y.Z`.
+Tags: `X.Y.Z` (from git tags `vX.Y.Z`, never overwritten) and `main` (moving: the latest commit on main). Deployments pin `X.Y.Z`; `main` is for labs and test clusters. Releasing: [§9](#9-releasing).
 
 **Plugin model.** `authcore` (back) and `taiga-auth` (front) are always on. They own the login entry points (`/api/v1/auth-ext/core/…`) and the login mask; the method plugins hook in (`oidcmulti` → method `idp`, `mfa` → method `password`). Any subset of `mfa`, `oidcmulti`, `agenttokens` works; CI tests all of them.
 
@@ -71,10 +71,10 @@ taigaAuth:
     TINE_RP_SECRET: …
 backend:
   deployment:
-    image: {repository: ghcr.io/ecclesias-de/taiga-auth-back, tag: sha-…}
+    image: {repository: ghcr.io/ecclesias-de/taiga-auth-back, tag: "1.6.0"}
 front:
   deployment:
-    image: {repository: ghcr.io/ecclesias-de/taiga-auth-front, tag: sha-…}
+    image: {repository: ghcr.io/ecclesias-de/taiga-auth-front, tag: "1.6.0"}
 ```
 
 The migrate job (pre-upgrade hook) runs `manage.py check --tag security` (`checkOnMigrate`) before and after the migrations: it fails on `authcore.E001` (a new token path in Taiga) and the other errors - before the database changes - and prints warnings such as `authcore.W011` (users without login policy) and `agenttokens.W002` (projects without agent role). Rendering fails on invalid networks, a missing `TAIGA_AUTH_ENC_KEY` or `existingSecret` together with `secrets`. Upgrade with `helm upgrade --atomic --wait`.
@@ -132,3 +132,11 @@ Django admin → *User auth policies*, `authcore_rollout`, or `authcore_seed`. E
 ## 8. Lab
 
 `make images lab-up lab-seed lab-test lab-down` (Makefile). About 2.5 GB RAM in steady state; every service has a memory limit.
+
+## 9. Releasing
+
+1. Move the entries under `## Unreleased` in `CHANGELOG.md` to a new section `## X.Y.Z - <date>`.
+2. Set `version = "X.Y.Z"` in `core/`, `mfa/`, `oidc/` and `tokens/pyproject.toml`.
+3. Commit (`chore(release): X.Y.Z`), tag `vX.Y.Z` on that commit and push both.
+
+CI refuses the tag if it isn't `vX.Y.Z`, doesn't match the pyproject versions, has no CHANGELOG section, or the images `:X.Y.Z` exist already (a version is never overwritten: fix with a new patch release). Versions follow semver; a change that needs action at the update (migration with effect, changed default, new required setting) is at least a minor version and says so in the CHANGELOG.

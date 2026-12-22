@@ -40,7 +40,7 @@ Scoped, expiring, revocable `tgat_…` tokens; creating one needs a fresh TOTP c
 | `ghcr.io/ecclesias-de/taiga-auth-back` | taiga-back + taiga-async with the plugins |
 | `ghcr.io/ecclesias-de/taiga-auth-front` | taiga-front with the plugins |
 
-Tags `main`, `sha-<commit>`, `X.Y.Z`. Configuration via `TAIGA_AUTH_*` environment variables (taiga-chart: `taigaAuth` values), rollout and rollback: [docs/operations.md](docs/operations.md).
+Tags `X.Y.Z` (releases, from git tags `vX.Y.Z`, never overwritten) and `main` (moving, latest commit on main; labs and test clusters only). Configuration via `TAIGA_AUTH_*` environment variables (taiga-chart: `taigaAuth` values), rollout and rollback: [docs/operations.md](docs/operations.md).
 
 The plugins `mfa`, `oidcmulti` and `agenttokens` can be combined freely on top of `authcore` (`TAIGA_AUTH_PLUGINS`, same value for back and front).
 

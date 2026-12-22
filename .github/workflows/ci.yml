@@ -1,8 +1,9 @@
 # Build and test the plugin images; publish them to ghcr.io on main and on version tags.
 #
 #   pull request  -> build + unit tests (all plugins, then authcore with every plugin subset)
-#   push to main  -> also push ghcr.io/<owner>/taiga-auth-{back,front}:main and :sha-<short>
-#   tag vX.Y.Z    -> also push :X.Y.Z
+#   push to main  -> also push ghcr.io/<owner>/taiga-auth-{back,front}:main (moving, for labs and test clusters)
+#   tag vX.Y.Z    -> also push :X.Y.Z (once: an existing version is never overwritten); the tag must match the
+#                    version in the pyproject.toml files and have a section "## X.Y.Z" in CHANGELOG.md
 #
 # The E2E suite (two Tine instances, mock IdP, Playwright) runs locally: make lab-up lab-seed lab-test
 name: ci
@@ -30,6 +31,19 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Release version (tag = pyproject versions = CHANGELOG section)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF#refs/tags/v}"
+          echo "$GITHUB_REF" | grep -Eq '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::tag must be vX.Y.Z: $GITHUB_REF"; exit 1; }
+          for f in core/pyproject.toml mfa/pyproject.toml oidc/pyproject.toml tokens/pyproject.toml; do
+            grep -qx "version = \"$version\"" "$f" || { echo "::error file=$f::version is not $version"; exit 1; }
+          done
+          grep -Eq "^## ${version//./\\.}( |$)" CHANGELOG.md \
+            || { echo "::error file=CHANGELOG.md::no section \"## $version\""; exit 1; }
 
       - name: "Translations (front: every UI text has German; back: .po complete, .mo up to date)"
         run: |
@@ -73,10 +87,18 @@ jobs:
           . deploy/versions.env
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          tags="sha-${GITHUB_SHA::7}"
           case "$GITHUB_REF" in
-            refs/heads/main) tags="$tags main" ;;
-            refs/tags/v*)    tags="$tags ${GITHUB_REF#refs/tags/v}" ;;
+            refs/heads/main) tags=main ;;
+            refs/tags/v*)
+              tags="${GITHUB_REF#refs/tags/v}"
+              for img in back front; do
+                if docker manifest inspect "ghcr.io/$owner/taiga-auth-$img:$tags" > /dev/null 2>&1; then
+                  echo "::error::ghcr.io/$owner/taiga-auth-$img:$tags exists already - versions are not overwritten"
+                  exit 1
+                fi
+              done
+              ;;
+            *) echo "::error::nothing to publish for $GITHUB_REF"; exit 1 ;;
           esac
           for img in back front; do
             repo="ghcr.io/$owner/taiga-auth-$img"

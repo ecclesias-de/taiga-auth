@@ -35,7 +35,7 @@ x-back-env: &back-env
   TAIGA_AUTH_BREAKGLASS_NETWORKS: "172.16.0.0/12,10.0.0.0/8"
   TAIGA_AUTH_TRUSTED_PROXIES: "172.16.0.0/12"
   TAIGA_AUTH_AGENTS: "True"
-  TAIGA_AUTH_AGENT_NETWORKS: "172.16.0.0/12"   # lab: the whole docker network counts as agent gateway
+  TAIGA_AUTH_AGENT_NETWORKS: "${LAB_AGENT_NETWORKS:-172.16.0.0/12}"   # lab: the whole docker network counts as agent gateway (taigactl: its container only)
 
 x-back-volumes: &back-volumes
   - taiga-static-data:/taiga-back/static

@@ -24,7 +24,7 @@ Environment of taiga-back **and** taiga-async (and the migrate job). The front o
 | `TAIGA_AUTH_ENABLED` | `True` | `False` = Taiga unchanged (rollback, §6) |
 | `TAIGA_AUTH_PLUGINS` | `mfa,oidcmulti,agenttokens` | any subset, **same value on the front**. Without `mfa`: no local logins and no Django admin. Without `mfa` and `oidcmulti`: nobody can sign in (`authcore.W010`) |
 | `TAIGA_AUTH_ENC_KEY` | – (**secret**, required) | Fernet key(s), comma separated, first = current: `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` |
-| `TAIGA_AUTH_TRUSTED_PROXIES` | – | networks of the ingress/gateway pods; only from there `X-Forwarded-For` is evaluated (client IP for lockout, networks, audit) |
+| `TAIGA_AUTH_TRUSTED_PROXIES` | – | networks of the ingress/gateway pods; only from there `X-Forwarded-For` is evaluated (client IP for lockout, networks, audit). Whoever can reach these proxies directly can choose the client IP: restrict that (chart: `networkPolicy`). |
 | `TAIGA_AUTH_BREAKGLASS_NETWORKS` | – | breakglass logins only from here |
 | `TAIGA_AUTH_ADMIN_NETWORKS` | breakglass networks | `/admin/` only from here (404 otherwise) |
 | `TAIGA_AUTH_ACCESS_MINUTES` / `TAIGA_AUTH_REFRESH_HOURS` | `15` / `12` | JWT lifetimes |
@@ -54,13 +54,13 @@ The [taiga-chart](https://github.com/ecclesias-de/taiga-chart) has a `taigaAuth`
 taigaAuth:
   enabled: true
   plugins: mfa,oidcmulti,agenttokens
-  trustedProxies: 10.42.0.0/16          # pod CIDR (the gateway pod forwards the ingress' X-Forwarded-For)
+  trustedProxies: 10.42.0.0/16          # pod CIDR (the gateway pod passes the X-Forwarded-For of the ingress on)
   breakglassNetworks: 10.10.0.0/24
   tokenMaxDays: 90
   tokenNetworks: ""
   agents:
     enabled: true
-    networks: 10.43.12.0/24             # agent gateway
+    networks: 10.42.0.0/16              # pod CIDR: requests of the MCP server count as the gateway pod (below)
     tokenMaxDays: 30
   exchange:
     idps: ""                            # e.g. tine
@@ -77,9 +77,15 @@ front:
     image: {repository: ghcr.io/ecclesias-de/taiga-auth-front, tag: "1.6.0"}
 ```
 
-The migrate job (pre-upgrade hook) runs `manage.py check --tag security` (`checkOnMigrate`) before and after the migrations: it fails on `authcore.E001` (a new token path in Taiga) and the other errors - before the database changes - and prints warnings such as `authcore.W011` (users without login policy) and `agenttokens.W002` (projects without agent role). Rendering fails on invalid networks, a missing `TAIGA_AUTH_ENC_KEY` or `existingSecret` together with `secrets`. Upgrade with `helm upgrade --atomic --wait`.
+The migrate job (pre-upgrade hook) runs `manage.py check --tag security` (`checkOnMigrate`) before and after the migrations: it fails on `authcore.E001` (a new token path in Taiga) and the other errors - before the database changes - and prints warnings such as `authcore.W011` (users without login policy) and `agenttokens.W002` (projects without agent role). Rendering fails on invalid networks, a missing `TAIGA_AUTH_ENC_KEY` or `existingSecret` together with `secrets`. Upgrade with `helm upgrade --atomic --wait`. Not on the first install: Helm waits for the pods before the `post-install` migrate job, and the backend becomes ready only after it - install without `--wait`.
 
-With agents and the pod network as agent network: `networkPolicy.enabled: true` in the chart, so that only the pods of the release, the ingress controller and the central MCP server (label `app.kubernetes.io/name: taigactl`) reach backend and gateway (the gateway passes the caller on in `X-Forwarded-For`).
+Client IP behind the chart's gateway: the backend sees the gateway pod (in `trustedProxies`) and takes the rightmost entry of `X-Forwarded-For` outside `trustedProxies`, or the gateway pod IP if there is none. The gateway passes the `X-Forwarded-For` of its caller on unchanged and adds nothing. So:
+
+- Through the ingress the client IP counts (the ingress must overwrite `X-Forwarded-For`, see below).
+- The central MCP server calls the gateway service in the cluster (`http://gateway-<release>/api/v1`, not the public URL) without `X-Forwarded-For`, so its requests count as the gateway pod: `TAIGA_AUTH_AGENT_NETWORKS` must contain the pod network of the gateway pods, not only the address of the MCP server.
+- Without network policy any pod in the cluster can call the gateway with any `X-Forwarded-For` and count as coming from the breakglass, admin, token or agent networks. With taiga-auth set `networkPolicy.enabled: true` in the chart: only the pods of the release, the ingress controller and the central MCP server (label `app.kubernetes.io/name: taigactl`) reach backend and gateway.
+
+Details: [docs/taiga-auth.md of the chart](https://github.com/ecclesias-de/taiga-chart/blob/main/docs/taiga-auth.md).
 
 Ingress: all plugin endpoints are below `/api/v1/`. The ingress must overwrite `X-Forwarded-For`.
 
@@ -107,7 +113,7 @@ Django admin → *User auth policies*, `authcore_rollout`, or `authcore_seed`. E
    ```
 4. Old tokens are invalid at once (every JWT needs the claims `tam`/`tep`); `authcore_rollout` also denylists the outstanding refresh tokens. Taiga's application tokens are switched off.
 5. Breakglass admins set up TOTP at their first login (from the breakglass network).
-6. Agents (optional): `TAIGA_AUTH_AGENTS=True`, `TAIGA_AUTH_AGENT_NETWORKS=<gateway>`, then `manage.py agenttokens_sync` ([agents](agents.md)).
+6. Agents (optional): `TAIGA_AUTH_AGENTS=True`, `TAIGA_AUTH_AGENT_NETWORKS=<network the agent gateway's requests come from>`, then `manage.py agenttokens_sync` ([agents](agents.md)).
 7. CronJob (hourly): `manage.py authcore_cleanup`.
 
 ## 5. Running it

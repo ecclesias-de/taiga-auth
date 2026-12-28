@@ -8,7 +8,7 @@ Plugin `agenttokens`, switched on with `TAIGA_AUTH_AGENTS=True`. An agent is a s
 
 ## An agent stands for a kind of agent
 
-An agent account stands for **one kind of agent** of a person, e.g. a coding agent, a workflow agent in a service, or a personal assistant. It does **not** stand for a device or an installation: whether the coding agent ran on the laptop or on a server is recorded in `X-Agent-Session` and in the audit log, not by a separate account. With exchanged tokens (mode B) `act.sub` is the stable identifier of this kind (in tine: the "agent client"), not of a session or machine.
+An agent account stands for **one kind of agent** of a person, e.g. a coding agent, a workflow agent in a service, or a personal assistant. It does **not** stand for a device or an installation: whether the coding agent ran on the laptop or on a server is recorded in `X-Agent-Session` and in the audit log, not by a separate account. With exchanged tokens (mode B) `act.sub` is the stable identifier of this kind (in Tine: the field "Actor" of the relying party, e.g. `coding` or `chat`; "Self" means no agent and no `act`), not of a session or machine.
 
 ## Agents of a person
 
